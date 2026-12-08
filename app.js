@@ -639,6 +639,218 @@ inits.push(function initQuickAdd() {
 });
 
 /* =========================================================
+   Goals
+   ========================================================= */
+function goalProgress(g) {
+  if (!g.milestones.length) return g.progress;
+  return Math.round((g.milestones.filter(m => m.done).length / g.milestones.length) * 100);
+}
+
+/* On track = progress is no more than 10 points behind the share of time elapsed. */
+function goalStatus(g) {
+  const p = goalProgress(g);
+  if (p >= 100) return { key: 'done', label: 'Complete' };
+  if (!g.deadline) return { key: 'none', label: 'No deadline' };
+  const today = todayStr();
+  const start = toDateStr(new Date(g.createdAt));
+  if (today > g.deadline) return { key: 'behind', label: 'Overdue', expected: 100 };
+  const total = Math.max(1, daysBetween(start, g.deadline));
+  const expected = Math.round(clamp(daysBetween(start, today) / total, 0, 1) * 100);
+  return p >= expected - 10
+    ? { key: 'ontrack', label: 'On track', expected }
+    : { key: 'behind', label: 'Behind', expected };
+}
+
+function deadlineText(deadline) {
+  if (!deadline) return '';
+  const diff = daysBetween(todayStr(), deadline);
+  if (diff < 0) return `${plural(-diff, 'day')} overdue`;
+  if (diff === 0) return 'Due today';
+  if (diff === 1) return 'Due tomorrow';
+  const sameYear = deadline.slice(0, 4) === todayStr().slice(0, 4);
+  const date = formatDate(deadline, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${date} · ${diff} days left`;
+}
+
+function sortedGoals() {
+  return state.goals.slice().sort((a, b) => {
+    const doneA = goalProgress(a) >= 100, doneB = goalProgress(b) >= 100;
+    if (doneA !== doneB) return doneA ? 1 : -1;
+    return compareDue({ due: a.deadline }, { due: b.deadline }) || a.createdAt - b.createdAt;
+  });
+}
+
+function goalCard(g) {
+  const p = goalProgress(g);
+  const s = goalStatus(g);
+  const body = g.milestones.length
+    ? `<ul class="milestones">${g.milestones.map(m => `
+        <li><label class="milestone">
+          <input type="checkbox" data-action="toggle-milestone" data-mid="${esc(m.id)}" ${m.done ? 'checked' : ''}>
+          <span>${esc(m.title)}</span>
+        </label></li>`).join('')}</ul>`
+    : `<div class="goal-steps">
+        <button class="btn" type="button" data-action="goal-step" data-step="-10" aria-label="Decrease progress by 10%">−10%</button>
+        <button class="btn" type="button" data-action="goal-step" data-step="10" aria-label="Increase progress by 10%">+10%</button>
+      </div>`;
+  return `
+    <article class="card goal status-${s.key}" data-id="${esc(g.id)}">
+      <div class="goal-head">
+        <div>
+          <h3 class="goal-title">${esc(g.title)}</h3>
+          ${g.target ? `<p class="goal-target">Target: ${esc(g.target)}</p>` : ''}
+        </div>
+        <button class="icon-btn" type="button" data-action="edit-goal" aria-label="Edit goal: ${esc(g.title)}">${ICON.edit}</button>
+      </div>
+      <div class="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>
+      <div class="goal-foot">
+        <span class="goal-pct">${p}%</span>
+        <span class="pill status-pill">${s.label}</span>
+        <span class="subtle">${esc(deadlineText(g.deadline))}</span>
+      </div>
+      ${body}
+    </article>`;
+}
+
+function renderGoals() {
+  $('#goal-list').innerHTML = state.goals.length
+    ? sortedGoals().map(goalCard).join('')
+    : `<div class="card"><ul class="task-list">${emptyRow('No goals yet', 'Tap + to set your first goal. Break it into milestones to track progress automatically.')}</ul></div>`;
+}
+
+/* Small snapshot on the Home screen. */
+function renderHomeGoals() {
+  const active = sortedGoals().filter(g => goalProgress(g) < 100).slice(0, 3);
+  $('#home-goals-card').hidden = active.length === 0;
+  $('#home-goals').innerHTML = active.map(g => {
+    const p = goalProgress(g);
+    return `<li class="status-${goalStatus(g).key}">
+      <button class="mini-goal" type="button" data-goto="goals">
+        <span class="mini-goal-top"><span>${esc(g.title)}</span><span>${p}%</span></span>
+        <span class="progress"><span style="width:${p}%"></span></span>
+      </button></li>`;
+  }).join('');
+}
+
+views.goals = {
+  title: 'Goals',
+  render: renderGoals,
+  fab: { label: 'Add goal', run: () => openGoalDialog() },
+};
+
+const goalFor = el => state.goals.find(g => g.id === el.closest('[data-id]').dataset.id);
+
+actions['toggle-milestone'] = el => {
+  const g = goalFor(el);
+  const m = g && g.milestones.find(x => x.id === el.dataset.mid);
+  if (!m) return;
+  const before = goalProgress(g);
+  m.done = el.checked;
+  commit();
+  if (before < 100 && goalProgress(g) >= 100) toast(`Goal complete: ${g.title} 🎉`);
+};
+
+actions['goal-step'] = el => {
+  const g = goalFor(el);
+  if (!g) return;
+  const before = g.progress;
+  g.progress = clamp(g.progress + Number(el.dataset.step), 0, 100);
+  if (g.progress === before) return;
+  commit();
+  if (g.progress >= 100) toast(`Goal complete: ${g.title} 🎉`);
+};
+
+actions['edit-goal'] = el => openGoalDialog(el.closest('[data-id]').dataset.id);
+
+/* --- Goal editor --- */
+function milestoneEditorRow(m) {
+  return `<li class="ms-row" data-mid="${esc(m.id)}" data-done="${m.done ? '1' : ''}">
+    <input class="input" type="text" maxlength="200" value="${esc(m.title)}" aria-label="Milestone" placeholder="Milestone">
+    <button type="button" class="icon-btn" data-remove-ms aria-label="Remove milestone">${ICON.x}</button>
+  </li>`;
+}
+
+function syncProgressField() {
+  const hasMilestones = $$('#ms-editor .ms-row input').some(i => i.value.trim());
+  const range = $('#goal-progress');
+  range.disabled = hasMilestones;
+  $('#goal-progress-hint').hidden = !hasMilestones;
+  $('#goal-progress-out').textContent = hasMilestones ? 'auto' : `${range.value}%`;
+}
+
+function openGoalDialog(id) {
+  const g = id ? state.goals.find(x => x.id === id) : null;
+  const form = $('#goal-form');
+  form.reset();
+  form.dataset.id = g ? g.id : '';
+  $('#goal-dialog-title').textContent = g ? 'Edit goal' : 'New goal';
+  $('#goal-title').value = g ? g.title : '';
+  $('#goal-target').value = g ? g.target : '';
+  $('#goal-deadline').value = g ? g.deadline || '' : '';
+  $('#goal-progress').value = g ? g.progress : 0;
+  $('#ms-editor').innerHTML = g ? g.milestones.map(milestoneEditorRow).join('') : '';
+  $('#goal-delete').hidden = !g;
+  syncProgressField();
+  openDialog($('#goal-dialog'));
+  if (!g) setTimeout(() => $('#goal-title').focus(), 60);
+}
+
+function deleteGoal(id) {
+  const index = state.goals.findIndex(g => g.id === id);
+  if (index < 0) return;
+  const [removed] = state.goals.splice(index, 1);
+  commit();
+  toast('Goal deleted', { label: 'Undo', run: () => { state.goals.splice(index, 0, removed); commit(); } });
+}
+
+inits.push(function initGoalEditor() {
+  const form = $('#goal-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#goal-title').value.trim();
+    if (!title) { $('#goal-title').focus(); return; }
+    const milestones = $$('#ms-editor .ms-row')
+      .map(row => ({ id: row.dataset.mid || uid(), title: $('input', row).value.trim().slice(0, 200), done: row.dataset.done === '1' }))
+      .filter(m => m.title);
+    const data = {
+      title: title.slice(0, 200),
+      target: $('#goal-target').value.trim().slice(0, 200),
+      deadline: dateOrNull($('#goal-deadline').value),
+      progress: clamp(Number($('#goal-progress').value) || 0, 0, 100),
+      milestones,
+    };
+    const existing = form.dataset.id && state.goals.find(g => g.id === form.dataset.id);
+    if (existing) Object.assign(existing, data);
+    else state.goals.push({ id: uid(), ...data, createdAt: Date.now() });
+    closeDialog($('#goal-dialog'));
+    commit();
+    toast(existing ? 'Goal updated' : 'Goal added');
+  });
+  $('#goal-delete').addEventListener('click', () => {
+    const id = form.dataset.id;
+    closeDialog($('#goal-dialog'));
+    if (id) deleteGoal(id);
+  });
+  $('#ms-add').addEventListener('click', () => {
+    $('#ms-editor').insertAdjacentHTML('beforeend', milestoneEditorRow({ id: '', title: '', done: false }));
+    $('#ms-editor .ms-row:last-child input').focus();
+    syncProgressField();
+  });
+  $('#ms-editor').addEventListener('click', e => {
+    const btn = e.target.closest('[data-remove-ms]');
+    if (!btn) return;
+    btn.closest('.ms-row').remove();
+    syncProgressField();
+  });
+  // Enter in a milestone field adds the next one instead of submitting.
+  $('#ms-editor').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#ms-add').click(); }
+  });
+  $('#ms-editor').addEventListener('input', syncProgressField);
+  $('#goal-progress').addEventListener('input', syncProgressField);
+});
+
+/* =========================================================
    Boot
    ========================================================= */
 function boot() {
