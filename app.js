@@ -851,6 +851,104 @@ inits.push(function initGoalEditor() {
 });
 
 /* =========================================================
+   Week — completed tasks, goal health and streak
+   ========================================================= */
+function weekStart(day) {
+  const d = parseDate(day);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // weeks start on Monday
+  return toDateStr(d);
+}
+
+/* A streak is consecutive days with at least one completed task.
+   Today not being done yet doesn't break it. */
+function streaks() {
+  const days = Object.keys(state.activity).filter(d => state.activity[d] > 0).sort();
+  const has = new Set(days);
+  const today = todayStr();
+  let current = 0;
+  let day = has.has(today) ? today : addDays(today, -1);
+  while (has.has(day)) { current++; day = addDays(day, -1); }
+  let best = 0, run = 0, prev = null;
+  for (const d of days) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return { current, best, doneToday: has.has(today) };
+}
+
+function renderWeek() {
+  const today = todayStr();
+  const start = weekStart(today);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const counts = days.map(d => state.activity[d] || 0);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const lastWeek = Array.from({ length: 7 }, (_, i) => state.activity[addDays(start, i - 7)] || 0).reduce((a, b) => a + b, 0);
+  const max = Math.max(1, ...counts);
+  const { current, best, doneToday } = streaks();
+
+  const active = state.goals.filter(g => goalProgress(g) < 100);
+  const statuses = active.map(g => ({ g, s: goalStatus(g) }));
+  const behind = statuses.filter(x => x.s.key === 'behind');
+  const onTrack = statuses.length - behind.length;
+  const completedGoals = state.goals.length - active.length;
+  const openThisWeek = state.tasks.filter(t => !t.done && t.due && t.due <= days[6]).length;
+
+  const delta = total - lastWeek;
+  const deltaText = lastWeek || total
+    ? `<span class="${delta >= 0 ? 'delta-up' : 'delta-down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}</span> vs last week`
+    : 'Complete a task to get started';
+  const streakText = current === 0
+    ? 'Complete a task today to start one'
+    : doneToday ? `Best: ${plural(best, 'day')}` : 'Finish a task today to keep it going';
+
+  const bars = days.map((d, i) => {
+    const cls = ['bar', counts[i] ? 'has' : '', d === today ? 'today' : '', d > today ? 'future' : ''].join(' ');
+    const h = d > today ? 4 : Math.max(4, Math.round((counts[i] / max) * 100));
+    const name = formatDate(d, { weekday: 'narrow' });
+    return `<div class="${cls}" aria-label="${esc(formatDate(d, { weekday: 'long' }))}: ${plural(counts[i], 'task')}">
+      <span class="bar-val">${counts[i] || ''}</span>
+      <span class="bar-fill" style="height:${h}%"></span>
+      <span class="bar-day">${esc(name)}</span>
+    </div>`;
+  }).join('');
+
+  const behindList = behind.length
+    ? `<ul class="behind-list">${behind.map(({ g, s }) => `<li><span>${esc(g.title)}</span><span>${goalProgress(g)}% · ${s.key === 'behind' && s.label === 'Overdue' ? 'overdue' : `aim ${s.expected}%`}</span></li>`).join('')}</ul>`
+    : '';
+
+  $('#week').innerHTML = `
+    <p class="eyebrow">Week of ${esc(formatDate(start, { day: 'numeric', month: 'long' }))}</p>
+    <div class="stat-grid">
+      <div class="card">
+        <h2>Completed</h2>
+        <div class="stat-value">${total}</div>
+        <div class="stat-label">${deltaText}</div>
+      </div>
+      <div class="card">
+        <h2>Streak</h2>
+        <div class="stat-value">${current} <small>${current === 1 ? 'day' : 'days'}</small></div>
+        <div class="stat-label">${esc(streakText)}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Tasks done per day</h2><span class="subtle">${plural(openThisWeek, 'task')} left this week</span></div>
+      <div class="bars">${bars}</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Goals</h2>${completedGoals ? `<span class="subtle">${completedGoals} complete</span>` : ''}</div>
+      ${active.length ? `
+        <div class="goal-split">
+          <div class="ok"><div class="num">${onTrack}</div><div class="lbl">On track</div></div>
+          <div class="late"><div class="num">${behind.length}</div><div class="lbl">Behind</div></div>
+        </div>${behindList}`
+        : `<p class="subtle">No active goals. <button class="link-btn" type="button" data-goto="goals">Add one →</button></p>`}
+    </div>`;
+}
+
+views.week = { title: 'This week', render: renderWeek };
+
+/* =========================================================
    Boot
    ========================================================= */
 function boot() {
