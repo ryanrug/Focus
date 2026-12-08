@@ -1032,6 +1032,24 @@ inits.push(function initSettings() {
 });
 
 /* =========================================================
+   PWA — service worker for offline use and installing
+   ========================================================= */
+inits.push(function initPwa() {
+  // Service workers need HTTPS (or localhost); skip quietly elsewhere.
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker registration failed', err));
+    });
+  }
+  // Home-screen shortcut "Add task" opens straight into the editor.
+  const params = new URLSearchParams(location.search);
+  if (params.get('add') === 'task') {
+    history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(() => openTaskDialog(), 0);
+  }
+});
+
+/* =========================================================
    Boot
    ========================================================= */
 function boot() {
