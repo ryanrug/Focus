@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="A calm personal dashboard for goals and to-dos.">
-  <meta name="theme-color" content="#f5f6f8">
+  <meta name="theme-color" content="#f4eee6">
   <title>Focus</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -29,7 +29,10 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <h1 id="view-title">Today</h1>
+      <div>
+        <h1 id="view-title">My Life Dashboard</h1>
+        <p class="topbar-sub" id="view-sub"></p>
+      </div>
       <button class="icon-btn" type="button" data-goto="settings" aria-label="Settings">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -38,28 +41,51 @@
     <main id="main">
       <!-- HOME -->
       <section class="view" data-view="home" hidden>
-        <p class="eyebrow" id="home-date"></p>
-        <form id="quick-add" class="quick-add" autocomplete="off">
-          <input id="quick-title" class="input" type="text" maxlength="200" placeholder="Add a task for today…" aria-label="New task for today" enterkeyhint="done">
-          <button class="btn btn-primary btn-square" type="submit" aria-label="Add task">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </form>
-        <div class="card">
-          <div class="card-head"><h2>Top 3 today</h2><span class="subtle" id="day-summary"></span></div>
-          <div class="progress slim" id="day-progress" aria-hidden="true"><span></span></div>
-          <ul class="task-list" id="top3"></ul>
-          <button class="link-btn" id="top3-more" type="button" data-goto="tasks" data-filter="today" hidden></button>
+        <div class="hero">
+          <svg class="hero-art left" viewBox="0 0 120 160" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M20 155C40 120 50 80 90 10"/><path d="M33 125c-14-4-22-14-24-26 12 2 22 12 24 26z"/><path d="M38 112c12-8 26-8 34-2-10 8-24 8-34 2z"/><path d="M50 88c-14-6-20-18-20-30 12 4 20 16 20 30z"/><path d="M57 76c10-10 24-12 32-8-8 10-22 12-32 8z"/><path d="M70 52c-10-8-14-20-12-30 10 6 14 18 12 30z"/><path d="M76 42c8-8 18-10 24-6-6 8-16 10-24 6z"/></g></svg>
+          <svg class="hero-art right" viewBox="0 0 120 160" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M20 155C40 120 50 80 90 10"/><path d="M33 125c-14-4-22-14-24-26 12 2 22 12 24 26z"/><path d="M38 112c12-8 26-8 34-2-10 8-24 8-34 2z"/><path d="M50 88c-14-6-20-18-20-30 12 4 20 16 20 30z"/><path d="M57 76c10-10 24-12 32-8-8 10-22 12-32 8z"/><path d="M70 52c-10-8-14-20-12-30 10 6 14 18 12 30z"/><path d="M76 42c8-8 18-10 24-6-6 8-16 10-24 6z"/></g></svg>
+          <p class="hero-quote" id="hero-quote"></p>
+          <p class="hero-script" id="hero-script"></p>
+          <span class="hero-heart" aria-hidden="true">♡</span>
         </div>
-        <div class="card" id="cal-card" hidden>
-          <div class="card-head"><h2>Today’s calendar</h2><span class="subtle" id="cal-card-note"></span></div>
-          <ul class="events" id="cal-events"></ul>
-          <button class="btn btn-primary btn-block" id="cal-reconnect" type="button" hidden>Reconnect Google Calendar</button>
+        <div class="home-grid">
+          <div class="home-main">
+            <div class="card greeting">
+              <p class="greeting-title" id="greeting-title"></p>
+              <p class="greeting-line" id="greeting-line"></p>
+              <div class="tags" id="greeting-tags"></div>
+            </div>
+          <form id="quick-add" class="quick-add" autocomplete="off">
+            <input id="quick-title" class="input" type="text" maxlength="200" placeholder="Add a task for today…" aria-label="New task for today" enterkeyhint="done">
+            <button class="btn btn-primary btn-square" type="submit" aria-label="Add task">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </form>
+          <div class="card">
+            <div class="card-head"><h2>Top 3 today</h2><span class="subtle" id="day-summary"></span></div>
+            <div class="progress slim" id="day-progress" aria-hidden="true"><span></span></div>
+            <ul class="task-list" id="top3"></ul>
+            <button class="link-btn" id="top3-more" type="button" data-goto="tasks" data-filter="today" hidden></button>
+          </div>
+          </div>
+          <div class="home-side">
+          <div class="card" id="cal-card" hidden>
+            <div class="card-head"><h2>Today’s calendar</h2><span class="subtle" id="cal-card-note"></span></div>
+            <ul class="events" id="cal-events"></ul>
+            <button class="btn btn-primary btn-block" id="cal-reconnect" type="button" hidden>Reconnect Google Calendar</button>
+          </div>
+          <div class="card" id="home-goals-card" hidden>
+            <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
+            <ul class="mini-goals" id="home-goals"></ul>
+          </div>
+            <div class="card affirmation">
+              <h2>Today’s affirmation</h2>
+              <p class="affirmation-text" id="affirmation"></p>
+              <span class="heart" aria-hidden="true">♡</span>
+            </div>
+          </div>
         </div>
-        <div class="card" id="home-goals-card" hidden>
-          <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
-          <ul class="mini-goals" id="home-goals"></ul>
-        </div>
+        <p class="home-footer">You are allowed to be both<br>a masterpiece and a work in progress.<span class="heart" aria-hidden="true">♡</span></p>
       </section>
 
       <!-- TASKS -->
@@ -90,7 +116,11 @@
       <!-- SETTINGS -->
       <section class="view" data-view="settings" hidden>
         <div class="card">
-          <h2>Appearance</h2>
+          <h2>Personal</h2>
+          <label class="field name-field">
+            <span>Your name <span class="subtle">(for the greeting)</span></span>
+            <input id="name-input" class="input" type="text" maxlength="40" autocomplete="given-name" placeholder="Optional">
+          </label>
           <div class="row">
             <div>
               <div class="row-title">Dark theme</div>

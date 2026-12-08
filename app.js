@@ -19,7 +19,7 @@ let storageAvailable = true;
 
 function defaultState() {
   return {
-    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null },
+    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
     // Google Calendar: clientId is your OAuth client ID (not a secret); events is an offline cache.
     calendar: { clientId: '', lastSync: 0, events: [], pendingDeletes: [] },
   };
@@ -145,6 +145,7 @@ function normalizeState(s) {
   if (s.settings && (s.settings.theme === 'light' || s.settings.theme === 'dark')) {
     out.settings.theme = s.settings.theme;
   }
+  if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   const c = s.calendar;
   if (c && typeof c === 'object') {
     out.calendar.clientId = text(c.clientId, 200).trim();
@@ -234,6 +235,8 @@ function showView(name) {
     else tab.removeAttribute('aria-current');
   }
   $('#view-title').textContent = views[name].title;
+  $('#view-sub').textContent = views[name].subtitle || '';
+  $('.app').dataset.view = name;
   const fab = $('#fab');
   fab.hidden = !views[name].fab;
   if (views[name].fab) fab.setAttribute('aria-label', views[name].fab.label);
@@ -258,7 +261,7 @@ function applyTheme() {
   const theme = state.settings.theme || (prefersDark ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.content = theme === 'dark' ? '#11151a' : '#f5f6f8';
+  if (meta) meta.content = theme === 'dark' ? '#1c1814' : '#f4eee6';
 }
 
 function openDialog(dlg) {
@@ -624,16 +627,61 @@ function topThree() {
   return { top: dueNow.concat(undated).slice(0, 3), dueNow: dueNow.length };
 }
 
+/* Words for the day: they change at midnight and repeat through the year. */
+const HERO_QUOTES = [
+  ['Your whole life can change in one year.', 'Make this the one.'],
+  ['Small steps every day', 'add up to big things.'],
+  ['Progress, not perfection.', 'One thing at a time.'],
+  ['Make today count.', 'Gently, but surely.'],
+  ['Begin where you are.', 'Use what you have.'],
+  ['Slow growth is still growth.', 'Keep going.'],
+  ['Future you will thank you.', 'Start today.'],
+];
+const AFFIRMATIONS = [
+  'Small progress is still progress.',
+  'I am allowed to rest and begin again.',
+  'Every day is a fresh start.',
+  'I am building a life I love.',
+  'Done is better than perfect.',
+  'I do what I can, with what I have.',
+  'I trust the process.',
+  'My pace is the right pace.',
+];
+function dayIndex() {
+  const now = new Date();
+  return Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 0)) / 86400000);
+}
+const pick = list => list[dayIndex() % list.length];
+
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+const ICON_SPARK = svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>');
+
+function renderGreeting(dueNow) {
+  const name = state.settings.name;
+  $('#greeting-title').innerHTML = `Hello there${name ? ', ' + esc(name) : ''} <span class="heart" aria-hidden="true">♡</span>`;
+  $('#greeting-line').textContent = `${greeting()} — here’s your day at a glance.`;
+  const { current } = typeof streaks === 'function' ? streaks() : { current: 0 };
+  const tags = [
+    `${ICON_CAL}${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }))}`,
+    `${ICON.check}${dueNow ? `${dueNow} to do today` : 'Nothing due today'}`,
+  ];
+  if (current) tags.push(`${ICON_SPARK}${plural(current, 'day')} streak`);
+  $('#greeting-tags').innerHTML = tags.map(t => `<span class="tag">${t}</span>`).join('');
+}
+
 function renderHome() {
   const today = todayStr();
-  $('#home-date').textContent = `${greeting()} · ${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  const [quote, script] = pick(HERO_QUOTES);
+  $('#hero-quote').textContent = quote;
+  $('#hero-script').textContent = script;
+  $('#affirmation').textContent = pick(AFFIRMATIONS);
 
   const { top, dueNow } = topThree();
+  renderGreeting(dueNow);
   $('#top3').innerHTML = top.length
     ? top.map(taskRow).join('')
     : emptyRow('All clear for today', 'Add a task above, or plan ahead in Tasks.');
@@ -654,7 +702,8 @@ function renderHome() {
 }
 
 views.home = {
-  title: 'Today',
+  title: 'My Life Dashboard',
+  subtitle: 'Be intentional. Be consistent. Be you.',
   render: renderHome, // the inline quick-add replaces the floating button here
 };
 
@@ -995,6 +1044,7 @@ function renderSettings() {
     ? `Saved on this device only · ${plural(state.tasks.length, 'task')}, ${plural(state.goals.length, 'goal')}`
     : 'Storage is blocked in this browser — changes won’t be kept.';
   $('#reset-btn').disabled = n === 0 && !Object.keys(state.activity).length;
+  if (document.activeElement !== $('#name-input')) $('#name-input').value = state.settings.name;
   if (typeof renderCalendarSettings === 'function') renderCalendarSettings();
 }
 
@@ -1049,6 +1099,11 @@ inits.push(function initSettings() {
     state.settings.theme = null;
     applyTheme();
     commit();
+  });
+  $('#name-input').addEventListener('change', e => {
+    state.settings.name = e.target.value.trim().slice(0, 40);
+    saveState();
+    toast(state.settings.name ? `Hello, ${state.settings.name} ♡` : 'Name cleared');
   });
   $('#export-btn').addEventListener('click', exportData);
   $('#import-file').addEventListener('change', async e => {
