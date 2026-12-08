@@ -18,5 +18,5 @@ A personal goals & to-do dashboard, built as a Progressive Web App.
 - All data lives in `localStorage` under `focus.v1`. Every read/write goes through `readStorage` / `writeStorage` (try/catch). Data loaded from storage or imported from JSON passes through `normalizeState`.
 - Dates are local `YYYY-MM-DD` strings; use the date helpers in `app.js`, never `toISOString()` for a day.
 - User text is always escaped with `esc()` before it goes into HTML.
-- When you change any cached file, bump `CACHE` in `sw.js` so installed copies update.
+- When you change any cached file, bump `VERSION` in `sw.js` and the matching `?v=` on `styles.css`/`app.js` in `index.html`, so installed copies update cleanly.
 - Commit after each working feature.

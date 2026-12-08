@@ -1,11 +1,13 @@
 /* Focus service worker — makes the app work offline.
-   Bump CACHE whenever you change a cached file so installed copies update. */
-const CACHE = 'focus-v4';
+   When you change a cached file: bump VERSION here and the ?v= numbers in index.html,
+   so a fresh page never runs with old cached scripts. */
+const VERSION = 4;
+const CACHE = 'focus-v' + VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=' + VERSION,
+  './app.js?v=' + VERSION,
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -48,7 +50,7 @@ self.addEventListener('fetch', event => {
 
   // Everything else: serve from cache straight away, refresh it in the background.
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(cached => {
+    caches.match(req).then(cached => {
       const network = fetch(req)
         .then(res => {
           if (res.ok) {

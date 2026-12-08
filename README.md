@@ -152,6 +152,6 @@ CLAUDE.md      Project preferences for AI-assisted edits
 
 ## Updating the app
 
-The service worker caches the app files. When you change any of them, bump the
-version in `sw.js` (`const CACHE = 'focus-v2'`) so installed copies pick up the update
-(they refresh on the next launch after the new version downloads).
+The service worker caches the app files. When you change any of them, bump `VERSION`
+in `sw.js` and the `?v=` numbers on `styles.css` and `app.js` in `index.html`.
+Installed copies then pick up the update the next time they're opened online.
