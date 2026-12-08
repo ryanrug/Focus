@@ -138,6 +138,8 @@ svg.i {
   color: var(--accent); font-weight: 600; font-size: .9375rem;
 }
 
+.inline-link { padding: 0; min-height: 0; font-size: inherit; }
+
 /* ---------- Forms ---------- */
 .input {
   width: 100%; min-height: 48px;

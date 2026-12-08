@@ -949,6 +949,89 @@ function renderWeek() {
 views.week = { title: 'This week', render: renderWeek };
 
 /* =========================================================
+   Settings — theme, export/import, reset
+   ========================================================= */
+function renderSettings() {
+  const theme = document.documentElement.dataset.theme;
+  $('#theme-switch').setAttribute('aria-checked', String(theme === 'dark'));
+  $('#theme-note').innerHTML = state.settings.theme
+    ? `Set manually · <button class="link-btn inline-link" type="button" id="theme-auto">use device setting</button>`
+    : 'Following your device';
+  const n = (state.tasks.length + state.goals.length);
+  $('#storage-note').textContent = storageAvailable
+    ? `Saved on this device only · ${plural(state.tasks.length, 'task')}, ${plural(state.goals.length, 'goal')}`
+    : 'Storage is blocked in this browser — changes won’t be kept.';
+  $('#reset-btn').disabled = n === 0 && !Object.keys(state.activity).length;
+}
+
+views.settings = { title: 'Settings', render: renderSettings };
+
+function exportData() {
+  const payload = { app: 'focus', exportedAt: new Date().toISOString(), ...state };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `focus-backup-${todayStr()}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast('Backup downloaded');
+}
+
+async function importData(file) {
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { toast('That file is too large to be a Focus backup.'); return; }
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (err) {
+    toast('Couldn’t read that file — is it a JSON backup?');
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.tasks) && !Array.isArray(parsed.goals))) {
+    toast('That file doesn’t look like a Focus backup.');
+    return;
+  }
+  const next = normalizeState(parsed);
+  const ok = confirm(`Replace your current data with this backup?\n\n${plural(next.tasks.length, 'task')} and ${plural(next.goals.length, 'goal')} will be imported. This can’t be undone.`);
+  if (!ok) return;
+  state = next;
+  applyTheme();
+  commit();
+  toast('Backup imported');
+}
+
+inits.push(function initSettings() {
+  $('#theme-switch').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    state.settings.theme = dark ? 'light' : 'dark';
+    applyTheme();
+    commit();
+  });
+  $('#theme-note').addEventListener('click', e => {
+    if (!e.target.closest('#theme-auto')) return;
+    state.settings.theme = null;
+    applyTheme();
+    commit();
+  });
+  $('#export-btn').addEventListener('click', exportData);
+  $('#import-file').addEventListener('change', async e => {
+    await importData(e.target.files[0]);
+    e.target.value = ''; // allow picking the same file again
+  });
+  $('#reset-btn').addEventListener('click', () => {
+    if (!confirm('Erase all tasks, goals and history from this device? This can’t be undone.')) return;
+    const theme = state.settings.theme;
+    state = defaultState();
+    state.settings.theme = theme;
+    commit();
+    toast('All data erased');
+  });
+});
+
+/* =========================================================
    Boot
    ========================================================= */
 function boot() {
