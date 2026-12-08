@@ -415,6 +415,11 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .card-intro { margin: -4px 0 12px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8125rem; overflow-wrap: anywhere; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
 
+.setup-steps { margin: 0 0 12px; padding-left: 1.3em; display: flex; flex-direction: column; gap: 10px; font-size: .9375rem; }
+.setup-steps a { color: var(--accent); font-weight: 600; }
+.code-box { margin-bottom: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.btn:disabled { opacity: .5; cursor: default; }
+
 /* ---------- Settings ---------- */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 6px 0; }
 .row + .row { border-top: 1px solid var(--border); }

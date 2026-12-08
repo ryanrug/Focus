@@ -72,7 +72,6 @@
           <div class="card" id="cal-card" hidden>
             <div class="card-head"><h2>Today’s calendar</h2><span class="subtle" id="cal-card-note"></span></div>
             <ul class="events" id="cal-events"></ul>
-            <button class="btn btn-primary btn-block" id="cal-reconnect" type="button" hidden>Reconnect Google Calendar</button>
           </div>
           <div class="card" id="home-goals-card" hidden>
             <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
@@ -131,15 +130,20 @@
         </div>
         <div class="card">
           <h2>Google Calendar</h2>
-          <p class="subtle card-intro">Two-way sync: tasks with a due date appear as all-day events in your main calendar, and changes you make there come back here. Your other events show on Home.</p>
-          <label class="field">
-            <span>OAuth client ID</span>
-            <input id="gcal-client" class="input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1234-abc.apps.googleusercontent.com">
-          </label>
-          <p class="hint">One-time setup: see “Google Calendar” in the README. Redirect URI to register: <code id="gcal-redirect"></code></p>
+          <p class="subtle card-intro">Two-way sync: tasks with a due date appear as all-day events in your calendar, and changes you make there come back here. Your other events show on Home.</p>
+          <div id="gcal-setup">
+            <ol class="setup-steps">
+              <li><button class="btn" type="button" id="gcal-copy">Copy setup code</button></li>
+              <li>Open <a href="https://script.google.com/create" target="_blank" rel="noopener">script.google.com/create</a>. Select all the code there and paste.</li>
+              <li>Tap <b>Deploy → New deployment</b>, pick <b>Web app</b>, set <b>Who has access</b> to <b>Anyone</b>, tap <b>Deploy</b> and allow access.</li>
+              <li>Copy the <b>Web app URL</b> and paste it here:</li>
+            </ol>
+            <textarea id="gcal-code" class="input code-box" rows="6" readonly hidden aria-label="Setup code"></textarea>
+            <input id="gcal-url" class="input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Web app URL">
+          </div>
           <div class="row">
             <div>
-              <div class="row-title" id="gcal-status-title">Not set up</div>
+              <div class="row-title" id="gcal-status-title">Not connected</div>
               <div class="subtle" id="gcal-status"></div>
             </div>
             <button class="btn btn-primary" type="button" id="gcal-connect">Connect</button>

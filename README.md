@@ -86,59 +86,47 @@ All paths are relative, so it works from a sub-folder like `/focus/`.
 
 ## Google Calendar
 
-Two-way sync between tasks and your **primary** Google calendar:
+Two-way sync between tasks and your default Google calendar:
 
-- Every task with a due date becomes an **all-day event** (it doesn't mark you as busy).
-  Edits, completions and deletions in Focus are copied to the event.
+- Every task with a due date becomes an **all-day event**. Edits, completions and deletions
+  in Focus are copied to the event.
 - Move or rename the event in Google Calendar and the task follows. Put **✓** at the start
   of the event title to mark the task done.
 - If both sides changed between syncs, the **newer change wins**.
 - Deleting the event in Google Calendar **keeps the task** but stops syncing it.
-  Editing the task in Focus adds it back to the calendar.
+  Editing the task in Focus adds it back.
 - Your other events for today (or the next one coming up) show on the Home screen,
   and stay visible offline.
-- Two devices connected to the same Google account share tasks through the calendar:
-  a task added on one shows up on the other after a sync.
 
 Sync runs when you connect, a few seconds after each change, when you reopen the app,
 and when you tap **Sync now** in Settings.
 
-### One-time setup (about 10 minutes)
+### Setup (about 5 minutes, works on a phone)
 
-Google requires every app that reads your calendar to have its own OAuth client ID.
-It's free, and the client ID is not a secret.
+Focus talks to your calendar through a tiny **Google Apps Script** that runs in your own
+Google account. No Google Cloud project, no API keys, and you never have to sign in again.
 
-You need the app's **HTTPS address** first (e.g. `https://<you>.github.io/focus/`; see
-[Deploy for free](#deploy-for-free)). Settings → Google Calendar shows the exact
-redirect URI for the address you're on.
+1. In Focus, open **Settings → Google Calendar** and tap **Copy setup code**.
+2. Open <https://script.google.com/create> (signed in to the Google account whose calendar
+   you want). Select all the code in the editor, paste, and tap **Save**.
+3. Tap **Deploy → New deployment**. Next to "Select type" tap ⚙ and pick **Web app**.
+   Leave "Execute as" on **Me**, set **Who has access** to **Anyone**, and tap **Deploy**.
+4. Tap **Authorize access** and pick your account. On "Google hasn't verified this app",
+   tap **Advanced → Go to … (unsafe)**, then **Allow**. It's your own script, so this is expected.
+5. Copy the **Web app URL** (ends in `/exec`), paste it into Focus and tap **Connect**.
 
-1. Go to <https://console.cloud.google.com/>, sign in, and **create a project** (e.g. "Focus").
-2. **APIs & Services → Library**: search for **Google Calendar API** and click **Enable**.
-3. **Google Auth Platform** (formerly "OAuth consent screen") → **Get started**:
-   - App name "Focus", your email as support and contact email.
-   - Audience: **External**.
-   - Under **Audience → Test users**, add your own Google account.
-   - Under **Data access → Add or remove scopes**, add
-     `https://www.googleapis.com/auth/calendar.events`.
-4. **Clients → Create client** → Application type **Web application**:
-   - **Authorized JavaScript origins**: `https://<you>.github.io`
-     (plus `http://localhost:8000` if you want to test locally).
-   - **Authorized redirect URIs**: `https://<you>.github.io/focus/`
-     (plus `http://localhost:8000/`). It must match exactly, including the trailing `/`.
-   - Create, then copy the **Client ID** (ends in `.apps.googleusercontent.com`).
-5. In Focus: **Settings → Google Calendar**, paste the client ID, tap **Connect**, and approve.
-   Google will warn that the app isn't verified. That's expected for your own
-   app in testing mode: choose **Continue**.
+On iPhone, Safari and the home-screen app keep separate data, so connect in the one you use.
 
 ### Good to know
 
-- Without a server, Google sign-ins last **about an hour**. After that, tap **Reconnect**
-  (on Home or in Settings). Changes you make in the meantime are synced when you reconnect.
-- The sign-in token is kept on your device only and is never included in exports.
-- **Disconnect** in Settings signs out and revokes access. Events already created stay
-  in your calendar. If you reconnect later with the same account, they're matched up again.
-- On an installed iPhone app, sign-in opens Google inside the app and returns you to
-  Settings when done.
+- "Anyone" means the link can be reached from your app, but the script only answers requests
+  that carry the secret key built into your setup code. Keep the link to yourself.
+- The link and key are stored on your device only and are never included in exports.
+- **Disconnect** in Settings stops syncing. Events already created stay in your calendar.
+  To cut off access completely, delete the project at <https://script.google.com>.
+- One device at a time: each device has its own key. To move to a new device, tap
+  **Copy setup code** there, paste it over the old code in your script, then
+  **Deploy → Manage deployments → ✎ → Version: New version → Deploy**. The Web app URL stays the same.
 
 ## Your data
 

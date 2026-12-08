@@ -20,8 +20,8 @@ let storageAvailable = true;
 function defaultState() {
   return {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
-    // Google Calendar: clientId is your OAuth client ID (not a secret); events is an offline cache.
-    calendar: { clientId: '', lastSync: 0, events: [], pendingDeletes: [] },
+    // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
+    calendar: { lastSync: 0, events: [], pendingDeletes: [] },
   };
 }
 
@@ -148,7 +148,6 @@ function normalizeState(s) {
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   const c = s.calendar;
   if (c && typeof c === 'object') {
-    out.calendar.clientId = text(c.clientId, 200).trim();
     out.calendar.lastSync = timeOr(c.lastSync, 0);
     if (Array.isArray(c.events)) {
       out.calendar.events = c.events
@@ -1113,169 +1112,213 @@ inits.push(function initSettings() {
   $('#reset-btn').addEventListener('click', () => {
     if (!confirm('Erase all tasks, goals and history from this device? This can’t be undone.')) return;
     const theme = state.settings.theme;
-    const clientId = state.calendar.clientId;
+    if (typeof disconnectCalendar === 'function') disconnectCalendar({ ask: false });
     state = defaultState();
     state.settings.theme = theme;
-    state.calendar.clientId = clientId;
     commit();
     toast('All data erased');
   });
 });
 
 /* =========================================================
-   Google Calendar — two-way sync in plain JS (no Google libraries)
+   Google Calendar — two-way sync through a small Google Apps Script
+   that you add to your own Google account (Settings shows the steps).
 
-   • Tasks with a due date ⇄ all-day events in your primary calendar.
-     Each event carries the task id in a private extended property.
+   • Tasks with a due date ⇄ all-day events in your default calendar.
+     Each event is tagged with the task id.
    • When both sides changed since the last sync, the newer change wins.
    • "✓ " at the start of an event title means the task is done.
    • An event deleted in Google stops syncing that task (the task is kept).
    • Your other events are cached for the Home screen (works offline).
-   Sign-in uses Google's OAuth token flow; the token lives in
-   localStorage under its own key (never exported) and expires in ~1 hour.
+   The script link and its secret key live in localStorage under their
+   own key: they are never included in exports.
    ========================================================= */
-const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
-const GCAL_EVENTS = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-const TOKEN_KEY = 'focus.googleToken';
-const OAUTH_STATE_KEY = 'focus.oauthState';
+const CAL_LINK_KEY = 'focus.calendarLink';
 const DONE_MARK = '✓ ';
 const ICON_CAL = svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>');
+const SCRIPT_URL_RE = /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/;
 
 let calSyncing = false;
 let calError = '';
 let calSyncTimer = null;
-let pendingOAuthResult = null;
 
-const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
-
-function getToken() {
-  const raw = readStorage(TOKEN_KEY);
-  if (!raw) return null;
+/* ---------- The link: { url, key } ---------- */
+function getCalLink() {
+  const raw = readStorage(CAL_LINK_KEY);
+  if (!raw) return {};
   try {
-    const t = JSON.parse(raw);
-    return t && typeof t.token === 'string' && t.expiresAt > Date.now() + 60000 ? t.token : null;
+    const link = JSON.parse(raw);
+    return link && typeof link === 'object' ? link : {};
   } catch (err) {
-    return null;
+    return {};
   }
 }
-function saveToken(token, expiresIn) {
-  writeStorage(TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + (Number(expiresIn) || 3600) * 1000 }));
+function saveCalLink(link) {
+  writeStorage(CAL_LINK_KEY, JSON.stringify(link));
 }
-const clearToken = () => removeStorage(TOKEN_KEY);
-const calSetUp = () => Boolean(state.calendar.clientId);
-const calWasConnected = () => calSetUp() && state.calendar.lastSync > 0;
+function calKey() {
+  const link = getCalLink();
+  if (typeof link.key === 'string' && link.key.length >= 32) return link.key;
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  link.key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  saveCalLink(link);
+  return link.key;
+}
+const calSetUp = () => Boolean(getCalLink().url);
 
-/* ---------- Sign-in ---------- */
-function connectGoogle() {
-  const clientId = state.calendar.clientId;
-  if (!clientId) { toast('Add your Google client ID first.'); return; }
-  if (!window.isSecureContext) { toast('Google sign-in needs HTTPS (or localhost).'); return; }
-  const nonce = uid();
-  writeStorage(OAUTH_STATE_KEY, nonce);
-  const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri(),
-    response_type: 'token',
-    scope: GCAL_SCOPE,
-    state: nonce,
-    include_granted_scopes: 'true',
+/* The script you paste into script.google.com. It runs as you, only on your default calendar,
+   and refuses any request that doesn't carry your secret key. */
+function appsScriptCode() {
+  return `// Focus ⇄ Google Calendar
+// Paste this into script.google.com, then Deploy → New deployment → Web app
+// (Execute as: Me, Who has access: Anyone). Only requests carrying the key below are answered.
+const KEY = '${calKey()}';
+
+function doGet() { return reply({ ok: true, app: 'focus' }); }
+
+function doPost(e) {
+  let req;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { return reply({ error: 'bad request' }); }
+  if (!req || req.key !== KEY) return reply({ error: 'unauthorized' });
+  try {
+    if (req.action === 'ping') return reply({ ok: true });
+    if (req.action === 'pull') return reply(pull(req));
+    if (req.action === 'push') return reply(push(req));
+    return reply({ error: 'unknown action' });
+  } catch (err) {
+    return reply({ error: String((err && err.message) || err) });
+  }
+}
+
+function reply(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+function cal() { return CalendarApp.getDefaultCalendar(); }
+function day(date) { return Utilities.formatDate(date, cal().getTimeZone(), 'yyyy-MM-dd'); }
+function parseDay(s) { return Utilities.parseDate(s, cal().getTimeZone(), 'yyyy-MM-dd'); }
+
+function pull(req) {
+  const c = cal();
+  const focus = c.getEvents(new Date(req.from), new Date(req.to))
+    .filter(ev => ev.getTag('focusApp') === '1')
+    .map(ev => ({
+      id: ev.getId(),
+      taskId: ev.getTag('focusTaskId'),
+      priority: ev.getTag('focusPriority') || 'medium',
+      title: ev.getTitle(),
+      description: ev.getDescription(),
+      date: day(ev.isAllDayEvent() ? ev.getAllDayStartDate() : ev.getStartTime()),
+      updated: ev.getLastUpdated().toISOString(),
+      created: ev.getDateCreated().toISOString(),
+    }));
+  const upcoming = c.getEvents(new Date(req.upFrom), new Date(req.upTo))
+    .filter(ev => ev.getTag('focusApp') !== '1')
+    .map(ev => ev.isAllDayEvent()
+      ? { id: ev.getId(), title: ev.getTitle(), allDay: true, start: day(ev.getAllDayStartDate()), end: day(ev.getAllDayEndDate()) }
+      : { id: ev.getId(), title: ev.getTitle(), allDay: false, start: ev.getStartTime().toISOString(), end: ev.getEndTime().toISOString() });
+  return { focus: focus, upcoming: upcoming };
+}
+
+function push(req) {
+  const c = cal();
+  const results = (req.ops || []).map(op => {
+    try {
+      if (op.op === 'create') {
+        const ev = c.createAllDayEvent(op.title, parseDay(op.date), { description: op.description || '' });
+        ev.setTag('focusApp', '1');
+        ev.setTag('focusTaskId', op.taskId);
+        ev.setTag('focusPriority', op.priority || 'medium');
+        return saved(c, ev.getId());
+      }
+      const ev = c.getEventById(op.id);
+      if (op.op === 'delete') { if (ev) ev.deleteEvent(); return { ok: true }; }
+      if (op.op === 'update') {
+        if (!ev) return { error: 'missing' };
+        ev.setTitle(op.title);
+        ev.setDescription(op.description || '');
+        if (op.date) ev.setAllDayDate(parseDay(op.date));
+        if (op.priority) ev.setTag('focusPriority', op.priority);
+        return saved(c, op.id);
+      }
+      return { error: 'unknown op' };
+    } catch (err) {
+      return { error: String((err && err.message) || err) };
+    }
   });
-  // Installed apps sign in in the same window; browsers use a popup.
-  const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
-  const popup = standalone ? null : window.open(url, 'focus-google-signin', 'width=480,height=640');
-  if (!popup) location.assign(url);
+  return { results: results };
 }
 
-/* Called first thing at boot. Google sends us back to this page with the token in the hash. */
-function handleOAuthReturn() {
-  const hash = location.hash.slice(1);
-  if (!/(^|&)(access_token|error)=/.test(hash)) return null;
-  const params = new URLSearchParams(hash);
-  const expected = readStorage(OAUTH_STATE_KEY);
-  removeStorage(OAUTH_STATE_KEY);
-  history.replaceState(null, '', location.pathname + '#settings');
-  let result;
-  if (params.get('error')) result = { ok: false, error: params.get('error') };
-  else if (!expected || params.get('state') !== expected) result = { ok: false, error: 'state_mismatch' };
-  else { saveToken(params.get('access_token'), params.get('expires_in')); result = { ok: true }; }
-
-  if (window.opener && window.opener !== window) {
-    // We're the popup: tell the app (the token is already in shared storage) and close.
-    try { window.opener.postMessage({ type: 'focus-oauth', ok: result.ok, error: result.error }, location.origin); } catch (err) { /* ignore */ }
-    document.body.textContent = result.ok ? 'Connected — you can close this window.' : 'Sign-in failed — you can close this window.';
-    window.close();
-    return 'popup';
-  }
-  pendingOAuthResult = result;
-  return 'redirect';
+function saved(c, id) {
+  return { id: id, updated: c.getEventById(id).getLastUpdated().toISOString() };
+}
+`;
 }
 
-function onOAuthResult(result) {
-  if (result.ok) {
-    calError = '';
-    toast('Connected to Google Calendar');
-    syncCalendar({ interactive: true });
-  } else {
-    toast(result.error === 'access_denied' ? 'Calendar access wasn’t granted.' : 'Google sign-in failed — please try again.');
+/* ---------- Talking to the script ---------- */
+class SetupError extends Error {}
+
+async function calCall(payload) {
+  const link = getCalLink();
+  if (!link.url) throw new SetupError('Not connected');
+  let res;
+  try {
+    // No custom headers: a plain text POST avoids a CORS preflight, which Apps Script doesn't answer.
+    res = await fetch(link.url, { method: 'POST', body: JSON.stringify({ ...payload, key: link.key }) });
+  } catch (err) {
+    throw new SetupError('Couldn’t reach your Google script. Check that “Who has access” is set to “Anyone”.');
   }
-  render();
+  if (!res.ok) throw new Error(`Google replied ${res.status}`);
+  let data;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new SetupError('That link didn’t answer like the Focus script. Check the Web app URL.');
+  }
+  if (data.error === 'unauthorized') throw new SetupError('The script’s key doesn’t match. Copy the setup code again and redeploy.');
+  if (data.error) throw new Error(data.error);
+  return data;
 }
 
-function disconnectGoogle() {
-  if (!confirm('Disconnect Google Calendar?\n\nEvents already created stay in your calendar.')) return;
-  const token = getToken();
-  clearToken();
-  if (token) {
-    fetch('https://oauth2.googleapis.com/revoke', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'token=' + encodeURIComponent(token),
-    }).catch(() => {});
+async function connectCalendar() {
+  const url = $('#gcal-url').value.trim();
+  if (!SCRIPT_URL_RE.test(url)) {
+    toast('Paste the Web app URL — it starts with https://script.google.com and ends with /exec');
+    $('#gcal-url').focus();
+    return;
   }
+  const link = getCalLink();
+  saveCalLink({ ...link, key: calKey(), url });
+  calError = '';
+  const btn = $('#gcal-connect');
+  btn.disabled = true;
+  btn.textContent = 'Connecting…';
+  try {
+    await calCall({ action: 'ping' });
+    toast('Connected to Google Calendar ♡');
+    render();
+    await syncCalendar({ interactive: true });
+  } catch (err) {
+    saveCalLink({ key: calKey() }); // keep the key, forget the bad link
+    calError = err.message;
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+    render();
+  }
+}
+
+function disconnectCalendar({ ask = true } = {}) {
+  if (ask && !confirm('Disconnect Google Calendar?\n\nEvents already created stay in your calendar.')) return;
+  saveCalLink({ key: calKey() });
   for (const t of state.tasks) Object.assign(t, { calEventId: null, calRemoteUpdated: null, calLocalSynced: 0, calSync: true });
   Object.assign(state.calendar, { lastSync: 0, events: [], pendingDeletes: [] });
   calError = '';
   commit();
-  toast('Google Calendar disconnected');
-}
-
-/* ---------- API ---------- */
-class AuthError extends Error {}
-
-async function gcal(path, { method = 'GET', query, body } = {}) {
-  const token = getToken();
-  if (!token) throw new AuthError('Not signed in');
-  const url = new URL(GCAL_EVENTS + path);
-  if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    method,
-    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 401) { clearToken(); throw new AuthError('Sign-in expired'); }
-  if (method === 'DELETE' && [204, 404, 410].includes(res.status)) return null;
-  if (!res.ok) throw new Error(`Google Calendar replied ${res.status}`);
-  return res.status === 204 ? null : res.json();
-}
-
-async function listAll(query) {
-  const items = [];
-  let pageToken = '';
-  do {
-    const page = await gcal('', { query: { ...query, ...(pageToken ? { pageToken } : {}) } });
-    items.push(...(page.items || []));
-    pageToken = page.nextPageToken || '';
-  } while (pageToken);
-  return items;
+  if (ask) toast('Google Calendar disconnected');
 }
 
 /* ---------- Mapping ---------- */
-function eventDate(ev) {
-  if (!ev.start) return null;
-  if (ev.start.date) return ev.start.date;
-  return ev.start.dateTime ? toDateStr(new Date(ev.start.dateTime)) : null;
-}
-
 function plainText(html) {
   if (!html) return '';
   const withBreaks = String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n');
@@ -1288,21 +1331,6 @@ function parseSummary(summary) {
   return { done, title: done ? s.replace(/^✓\s*/, '') : s };
 }
 
-function taskToEvent(t, existing) {
-  const body = {
-    summary: (t.done ? DONE_MARK : '') + t.title,
-    description: t.notes,
-    transparency: 'transparent', // all-day tasks don't block your time
-    extendedProperties: { private: { focusApp: '1', focusTaskId: t.id, focusPriority: t.priority } },
-  };
-  // Only send the date when it changed, so an event you made "timed" in Google stays timed.
-  if (!existing || eventDate(existing) !== t.due) {
-    body.start = { date: t.due };
-    body.end = { date: addDays(t.due, 1) };
-  }
-  return body;
-}
-
 function markLinked(t, ev) {
   t.calEventId = ev.id;
   t.calRemoteUpdated = ev.updated;
@@ -1313,10 +1341,9 @@ function unlink(t) {
 }
 
 function applyRemote(t, ev) {
-  const { title, done } = parseSummary(ev.summary);
+  const { title, done } = parseSummary(ev.title);
   if (title) t.title = title.slice(0, 200);
-  const due = eventDate(ev);
-  if (due) t.due = due;
+  if (dateOrNull(ev.date)) t.due = ev.date;
   t.notes = plainText(ev.description).slice(0, 5000);
   if (done !== t.done) {
     if (done) { t.done = true; t.doneAt = todayStr(); bumpActivity(t.doneAt, 1); }
@@ -1324,46 +1351,44 @@ function applyRemote(t, ev) {
   }
 }
 
-/* ---------- Sync ---------- */
+function eventFields(t) {
+  return { title: (t.done ? DONE_MARK : '') + t.title, description: t.notes, priority: t.priority };
+}
+
+/* ---------- Sync: one read, then one batch of writes ---------- */
 async function syncCalendar({ interactive = false } = {}) {
   if (calSyncing || !calSetUp()) return;
-  if (!getToken()) { if (interactive) connectGoogle(); return; }
   if (!navigator.onLine) { if (interactive) toast('You’re offline — sync will run when you’re back online.'); return; }
   calSyncing = true;
   calError = '';
   render();
-  const stats = { created: 0, updated: 0, pulled: 0, imported: 0, removed: 0 };
+  const stats = { pushed: 0, pulled: 0, imported: 0, removed: 0 };
   try {
-    // 1. Deletions made in the app.
-    for (const id of state.calendar.pendingDeletes.slice()) {
-      await gcal('/' + encodeURIComponent(id), { method: 'DELETE' });
-      state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(x => x !== id);
-      stats.removed++;
-    }
+    const today = todayStr();
+    const iso = day => parseDate(day).toISOString();
+    const pulled = await calCall({
+      action: 'pull',
+      from: iso(addDays(today, -365)), to: iso(addDays(today, 730)),
+      upFrom: iso(today), upTo: iso(addDays(today, 8)),
+    });
 
-    // 2. All events this app created (including ones deleted in Google).
     const remote = new Map();
-    for (const ev of await listAll({ privateExtendedProperty: 'focusApp=1', showDeleted: 'true', maxResults: '2500' })) {
-      const id = ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.focusTaskId;
-      if (id) remote.set(id, ev);
-    }
+    for (const ev of pulled.focus || []) if (ev && ev.taskId) remote.set(ev.taskId, ev);
 
-    // 3. Walk the tasks.
+    const ops = state.calendar.pendingDeletes.map(id => ({ op: 'delete', id }));
     for (const t of state.tasks) {
       const ev = remote.get(t.id);
       remote.delete(t.id);
-      const live = ev && ev.status !== 'cancelled';
       const wanted = Boolean(t.due) && t.calSync;
 
       if (!wanted) {
-        if (live && t.calEventId) { await gcal('/' + encodeURIComponent(ev.id), { method: 'DELETE' }); stats.removed++; }
+        if (ev) ops.push({ op: 'delete', id: ev.id });
         if (t.calEventId) unlink(t);
         continue;
       }
-      if (!live) {
-        if (t.calEventId) { t.calSync = false; unlink(t); continue; } // deleted in Google: stop syncing, keep the task
-        markLinked(t, await gcal('', { method: 'POST', body: taskToEvent(t) }));
-        stats.created++;
+      if (!ev) {
+        if (t.calEventId) { t.calSync = false; unlink(t); continue; } // deleted in Google: keep the task, stop syncing
+        ops.push({ op: 'create', ref: t.id, taskId: t.id, date: t.due, ...eventFields(t) });
         continue;
       }
       const remoteChanged = ev.updated !== t.calRemoteUpdated;
@@ -1373,52 +1398,54 @@ async function syncCalendar({ interactive = false } = {}) {
         markLinked(t, ev);
         stats.pulled++;
       } else if (localChanged) {
-        markLinked(t, await gcal('/' + encodeURIComponent(ev.id), { method: 'PATCH', body: taskToEvent(t, ev) }));
-        stats.updated++;
+        ops.push({ op: 'update', ref: t.id, id: ev.id, ...(ev.date !== t.due ? { date: t.due } : {}), ...eventFields(t) });
       } else {
         markLinked(t, ev);
       }
     }
 
-    // 4. Events for tasks this device doesn't have (e.g. added on another device).
+    // Events for tasks this device doesn't have (e.g. added on another device).
     for (const [taskId, ev] of remote) {
-      if (ev.status === 'cancelled' || !eventDate(ev)) continue;
-      const { title, done } = parseSummary(ev.summary);
-      const pri = ev.extendedProperties.private.focusPriority;
+      const { title, done } = parseSummary(ev.title);
       const t = normalizeTask({
-        id: taskId, title: title || '(No title)', priority: pri, due: eventDate(ev), notes: plainText(ev.description),
-        done, doneAt: done ? eventDate(ev) : null, createdAt: Date.parse(ev.created) || Date.now(), updatedAt: Date.parse(ev.updated) || Date.now(),
+        id: taskId, title: title || '(No title)', priority: ev.priority, due: ev.date, notes: plainText(ev.description),
+        done, doneAt: done ? ev.date : null, createdAt: Date.parse(ev.created) || Date.now(), updatedAt: Date.parse(ev.updated) || Date.now(),
       });
-      if (!t) continue;
+      if (!t || !t.due) continue;
       markLinked(t, ev);
       state.tasks.push(t);
       stats.imported++;
     }
 
-    // 5. Your other events, today and the coming week, for the Home screen.
-    const start = parseDate(todayStr());
-    const end = parseDate(addDays(todayStr(), 8));
-    const upcoming = await gcal('', { query: { timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '100' } });
-    state.calendar.events = (upcoming.items || [])
-      .filter(ev => ev.status !== 'cancelled' && !(ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.focusApp))
-      .map(ev => ({
-        id: ev.id,
-        title: ev.summary || '(No title)',
-        start: ev.start.dateTime || ev.start.date,
-        end: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
-        allDay: Boolean(ev.start.date),
-        link: typeof ev.htmlLink === 'string' && ev.htmlLink.startsWith('https://') ? ev.htmlLink : '',
-      }));
+    if (ops.length) {
+      const { results = [] } = await calCall({ action: 'push', ops });
+      ops.forEach((op, i) => {
+        const r = results[i] || { error: 'no result' };
+        if (op.op === 'delete') {
+          if (!r.error) { state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(id => id !== op.id); stats.removed++; }
+          return;
+        }
+        const t = state.tasks.find(x => x.id === op.ref);
+        if (!t) return;
+        if (r.error === 'missing') { t.calSync = false; unlink(t); return; }
+        if (r.error) return; // try again next sync
+        markLinked(t, r);
+        stats.pushed++;
+      });
+    }
 
+    state.calendar.events = (pulled.upcoming || [])
+      .filter(e => e && typeof e.start === 'string')
+      .map(e => ({ id: String(e.id || ''), title: e.title || '(No title)', start: e.start, end: e.end || '', allDay: Boolean(e.allDay), link: '' }));
     state.calendar.lastSync = Date.now();
     saveState();
     if (interactive) {
-      const changes = stats.created + stats.updated + stats.pulled + stats.imported + stats.removed;
+      const changes = stats.pushed + stats.pulled + stats.imported + stats.removed;
       toast(changes ? `Synced · ${plural(changes, 'change')}` : 'Calendar is up to date');
     }
   } catch (err) {
     saveState(); // keep whatever was linked before the error
-    calError = err instanceof AuthError ? 'Google sign-in expired — reconnect to sync.' : `Sync failed (${err.message}). Will retry.`;
+    calError = err instanceof SetupError ? err.message : `Sync failed (${err.message}). Will retry.`;
     console.warn('Calendar sync failed', err);
     if (interactive) toast(calError);
   } finally {
@@ -1429,12 +1456,12 @@ async function syncCalendar({ interactive = false } = {}) {
 
 /* Sync a few seconds after local changes, and when the app comes back into view. */
 function scheduleCalendarSync(delay = 4000) {
-  if (!calSetUp() || !getToken()) return;
+  if (!calSetUp()) return;
   clearTimeout(calSyncTimer);
   calSyncTimer = setTimeout(() => syncCalendar(), delay);
 }
 function syncIfStale() {
-  if (calSetUp() && getToken() && Date.now() - state.calendar.lastSync > 2 * 60 * 1000) syncCalendar();
+  if (calSetUp() && Date.now() - state.calendar.lastSync > 2 * 60 * 1000) syncCalendar();
 }
 
 /* ---------- Home: today's calendar ---------- */
@@ -1457,13 +1484,12 @@ function timeAgo(ms) {
 function eventRow(e, showDay) {
   const when = e.allDay ? 'All day' : timeOf(e.start);
   const day = showDay ? `${esc(relDay(e.allDay ? e.start : toDateStr(new Date(e.start))))} · ` : '';
-  const inner = `<span class="event-time">${day}${esc(when)}</span><span class="event-title">${esc(e.title)}</span>`;
-  return `<li>${e.link ? `<a class="event" href="${esc(e.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="event">${inner}</div>`}</li>`;
+  return `<li><div class="event"><span class="event-time">${day}${esc(when)}</span><span class="event-title">${esc(e.title)}</span></div></li>`;
 }
 
 function renderHomeCalendar() {
   const card = $('#cal-card');
-  card.hidden = !calWasConnected();
+  card.hidden = !calSetUp();
   if (card.hidden) return;
   const today = todayStr();
   const todays = eventsOn(today);
@@ -1473,59 +1499,52 @@ function renderHomeCalendar() {
     html = `<li class="subtle event-empty">Nothing else scheduled today.</li>${next ? eventRow(next, true) : ''}`;
   }
   $('#cal-events').innerHTML = html;
-  const expired = !getToken();
-  $('#cal-reconnect').hidden = !expired;
-  $('#cal-card-note').textContent = calSyncing ? 'Syncing…' : expired ? 'Offline copy' : `Updated ${timeAgo(state.calendar.lastSync)}`;
+  $('#cal-card-note').textContent = calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Updated ${timeAgo(state.calendar.lastSync)}` : '';
 }
 
 /* ---------- Settings ---------- */
 function renderCalendarSettings() {
-  const input = $('#gcal-client');
-  if (document.activeElement !== input) input.value = state.calendar.clientId;
-  $('#gcal-redirect').textContent = redirectUri();
-  const token = getToken();
-  let title, status;
-  if (!calSetUp()) { title = 'Not set up'; status = 'Paste your client ID above, then connect.'; }
-  else if (token) {
-    title = 'Connected';
-    status = calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Last synced ${timeAgo(state.calendar.lastSync)}` : 'Ready to sync';
-  } else if (calWasConnected()) { title = 'Sign-in expired'; status = 'Google sign-ins last about an hour. Reconnect to sync.'; }
-  else { title = 'Not connected'; status = 'Connect to start syncing.'; }
-  $('#gcal-status-title').textContent = title;
-  $('#gcal-status').textContent = calError ? `${status} · ${calError}` : status;
-  $('#gcal-connect').hidden = Boolean(token);
-  $('#gcal-connect').disabled = !calSetUp();
-  $('#gcal-connect').textContent = calWasConnected() ? 'Reconnect' : 'Connect';
-  $('#gcal-sync').hidden = !token;
+  const connected = calSetUp();
+  $('#gcal-setup').hidden = connected;
+  $('#gcal-connect').hidden = connected;
+  $('#gcal-sync').hidden = !connected;
   $('#gcal-sync').disabled = calSyncing;
-  $('#gcal-disconnect-row').hidden = !(token || calWasConnected());
+  $('#gcal-disconnect-row').hidden = !connected;
+  $('#gcal-status-title').textContent = connected ? 'Connected' : 'Not connected';
+  const status = connected
+    ? calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Last synced ${timeAgo(state.calendar.lastSync)}` : 'Ready to sync'
+    : 'Follow the 4 steps above — it takes about 5 minutes.';
+  $('#gcal-status').textContent = calError ? `${status} · ${calError}` : status;
+}
+
+async function copySetupCode() {
+  const code = appsScriptCode();
+  const box = $('#gcal-code');
+  try {
+    await navigator.clipboard.writeText(code);
+    box.hidden = true;
+    toast('Setup code copied ✓');
+  } catch (err) {
+    // Clipboard blocked: show the code so it can be selected and copied by hand.
+    box.value = code;
+    box.hidden = false;
+    box.focus();
+    box.select();
+    toast('Select all the code in the box and copy it.');
+  }
 }
 
 inits.push(function initCalendar() {
-  $('#gcal-client').addEventListener('change', e => {
-    const id = e.target.value.trim();
-    if (id && !/\.apps\.googleusercontent\.com$/.test(id)) toast('That doesn’t look like a Google client ID (…apps.googleusercontent.com).');
-    if (id !== state.calendar.clientId) {
-      state.calendar.clientId = id;
-      clearToken();
-      commit();
-    }
-  });
-  $('#gcal-connect').addEventListener('click', connectGoogle);
+  $('#gcal-copy').addEventListener('click', copySetupCode);
+  $('#gcal-connect').addEventListener('click', connectCalendar);
+  $('#gcal-url').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); connectCalendar(); } });
   $('#gcal-sync').addEventListener('click', () => syncCalendar({ interactive: true }));
-  $('#gcal-disconnect').addEventListener('click', disconnectGoogle);
-  $('#cal-reconnect').addEventListener('click', connectGoogle);
+  $('#gcal-disconnect').addEventListener('click', () => disconnectCalendar());
 
-  window.addEventListener('message', e => {
-    if (e.origin !== location.origin || !e.data || e.data.type !== 'focus-oauth') return;
-    onOAuthResult(e.data);
-  });
-  window.addEventListener('storage', e => { if (e.key === TOKEN_KEY) render(); });
+  window.addEventListener('storage', e => { if (e.key === CAL_LINK_KEY) render(); });
   window.addEventListener('online', syncIfStale);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncIfStale(); });
-
-  if (pendingOAuthResult) setTimeout(() => onOAuthResult(pendingOAuthResult), 0);
-  else setTimeout(syncIfStale, 500);
+  setTimeout(syncIfStale, 500);
 });
 
 /* =========================================================
@@ -1550,8 +1569,6 @@ inits.push(function initPwa() {
    Boot
    ========================================================= */
 function boot() {
-  // Returning from Google sign-in? (handled before anything else is drawn)
-  if (typeof handleOAuthReturn === 'function' && handleOAuthReturn() === 'popup') return;
   state = loadState();
   applyTheme();
   for (const init of inits) init();
