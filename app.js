@@ -1,0 +1,586 @@
+'use strict';
+/*
+ * Focus — a personal goals & to-do dashboard.
+ * Plain JavaScript, no dependencies, no build step.
+ *
+ * Sections: storage · helpers · app shell · tasks · home · goals · week · settings · PWA
+ * Each feature registers a view in `views`, click handlers in `actions`
+ * and setup code in `inits`. `boot()` runs once the page has loaded.
+ */
+
+/* =========================================================
+   Storage — every localStorage read/write is wrapped in try/catch
+   ========================================================= */
+const STORAGE_KEY = 'focus.v1';
+const PRIORITIES = ['high', 'medium', 'low'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+let storageAvailable = true;
+
+function defaultState() {
+  return { version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null } };
+}
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (err) {
+    storageAvailable = false;
+    console.warn('Could not read from localStorage', err);
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn('Could not write to localStorage', err);
+    return false;
+  }
+}
+
+function removeStorage(key) {
+  try {
+    localStorage.removeItem(key);
+    return true;
+  } catch (err) {
+    console.warn('Could not remove from localStorage', err);
+    return false;
+  }
+}
+
+function loadState() {
+  const raw = readStorage(STORAGE_KEY);
+  if (!raw) return defaultState();
+  try {
+    return normalizeState(JSON.parse(raw));
+  } catch (err) {
+    // Keep the unreadable copy so nothing is silently lost.
+    console.warn('Saved data could not be parsed; starting fresh', err);
+    writeStorage(STORAGE_KEY + '.corrupt-' + Date.now(), raw);
+    return defaultState();
+  }
+}
+
+let saveFailedShown = false;
+function saveState() {
+  let json;
+  try {
+    json = JSON.stringify(state);
+  } catch (err) {
+    console.error('Could not serialise data', err);
+    return false;
+  }
+  const ok = writeStorage(STORAGE_KEY, json);
+  if (!ok && !saveFailedShown) {
+    saveFailedShown = true;
+    toast('Couldn’t save — storage is full or blocked.');
+  }
+  if (ok) saveFailedShown = false;
+  return ok;
+}
+
+/* Clean up anything loaded from storage or imported from a file. */
+const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const dateOrNull = v => (typeof v === 'string' && DATE_RE.test(v) ? v : null);
+const timeOr = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+
+function normalizeTask(t) {
+  if (!t || typeof t !== 'object') return null;
+  const title = text(t.title, 200).trim();
+  if (!title) return null;
+  const done = Boolean(t.done);
+  return {
+    id: text(t.id, 64) || uid(),
+    title,
+    priority: PRIORITIES.includes(t.priority) ? t.priority : 'medium',
+    due: dateOrNull(t.due),
+    notes: text(t.notes, 5000),
+    done,
+    doneAt: done ? dateOrNull(t.doneAt) || todayStr() : null,
+    createdAt: timeOr(t.createdAt, Date.now()),
+  };
+}
+
+function normalizeGoal(g) {
+  if (!g || typeof g !== 'object') return null;
+  const title = text(g.title, 200).trim();
+  if (!title) return null;
+  const milestones = Array.isArray(g.milestones) ? g.milestones : [];
+  return {
+    id: text(g.id, 64) || uid(),
+    title,
+    target: text(g.target, 200).trim(),
+    deadline: dateOrNull(g.deadline),
+    progress: clamp(Math.round(Number(g.progress) || 0), 0, 100),
+    milestones: milestones
+      .filter(m => m && typeof m === 'object' && text(m.title, 200).trim())
+      .map(m => ({ id: text(m.id, 64) || uid(), title: text(m.title, 200).trim(), done: Boolean(m.done) })),
+    createdAt: timeOr(g.createdAt, Date.now()),
+  };
+}
+
+function normalizeState(s) {
+  const out = defaultState();
+  if (!s || typeof s !== 'object') return out;
+  if (Array.isArray(s.tasks)) out.tasks = s.tasks.map(normalizeTask).filter(Boolean);
+  if (Array.isArray(s.goals)) out.goals = s.goals.map(normalizeGoal).filter(Boolean);
+  if (s.activity && typeof s.activity === 'object') {
+    for (const [day, n] of Object.entries(s.activity)) {
+      if (DATE_RE.test(day) && Number.isFinite(n) && n > 0) out.activity[day] = Math.floor(n);
+    }
+  }
+  if (s.settings && (s.settings.theme === 'light' || s.settings.theme === 'dark')) {
+    out.settings.theme = s.settings.theme;
+  }
+  return out;
+}
+
+/* =========================================================
+   Helpers
+   ========================================================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function uid() {
+  // crypto.randomUUID only exists on HTTPS/localhost, so keep a fallback.
+  if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+/* Dates are local "YYYY-MM-DD" strings. */
+const pad = n => String(n).padStart(2, '0');
+const toDateStr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => toDateStr(new Date());
+
+function parseDate(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+function addDays(s, n) {
+  const d = parseDate(s);
+  d.setDate(d.getDate() + n);
+  return toDateStr(d);
+}
+function daysBetween(a, b) {
+  return Math.round((parseDate(b) - parseDate(a)) / 86400000);
+}
+function formatDate(s, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
+  return parseDate(s).toLocaleDateString(undefined, opts);
+}
+function relDay(s) {
+  const diff = daysBetween(todayStr(), s);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  return formatDate(s);
+}
+
+const svg = paths => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const ICON = {
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  note: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/>'),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  x: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+};
+
+/* =========================================================
+   App shell — views, actions, theme, dialogs, toast
+   ========================================================= */
+let state = defaultState();
+const views = {};   // name -> { title, render(), fab?: { label, run() } }
+const actions = {}; // data-action name -> handler(element, event)
+const inits = [];   // setup functions run once at boot
+let currentView = 'home';
+let lastSwipeAt = 0;
+
+function showView(name) {
+  if (!views[name]) name = views.home ? 'home' : Object.keys(views)[0];
+  currentView = name;
+  for (const sec of $$('.view')) sec.hidden = sec.dataset.view !== name;
+  for (const tab of $$('.tab')) {
+    if (tab.dataset.goto === name) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  $('#view-title').textContent = views[name].title;
+  const fab = $('#fab');
+  fab.hidden = !views[name].fab;
+  if (views[name].fab) fab.setAttribute('aria-label', views[name].fab.label);
+  views[name].render();
+  window.scrollTo(0, 0);
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+}
+
+function render() {
+  if (views[currentView]) views[currentView].render();
+}
+
+/* Save, then redraw the current view. */
+function commit() {
+  saveState();
+  render();
+}
+
+function applyTheme() {
+  const prefersDark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+  const theme = state.settings.theme || (prefersDark ? 'dark' : 'light');
+  document.documentElement.dataset.theme = theme;
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.content = theme === 'dark' ? '#11151a' : '#f5f6f8';
+}
+
+function openDialog(dlg) {
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+function closeDialog(dlg) {
+  if (typeof dlg.close === 'function') dlg.close();
+  else dlg.removeAttribute('open');
+}
+
+let toastTimer = null;
+function toast(message, action) {
+  const el = $('#toast');
+  el.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.append(span);
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => { hideToast(); action.run(); });
+    el.append(btn);
+  }
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, action ? 5000 : 2200);
+}
+function hideToast() {
+  $('#toast').classList.remove('show');
+}
+
+function onDocumentClick(e) {
+  const go = e.target.closest('[data-goto]');
+  if (go) {
+    if (go.dataset.filter && typeof setTaskFilter === 'function') setTaskFilter(go.dataset.filter, false);
+    showView(go.dataset.goto);
+    return;
+  }
+  const el = e.target.closest('[data-action]');
+  if (!el || !actions[el.dataset.action]) return;
+  if (Date.now() - lastSwipeAt < 400) { e.preventDefault(); return; } // ignore the click that ends a swipe
+  actions[el.dataset.action](el, e);
+}
+
+inits.push(function initShell() {
+  document.addEventListener('click', onDocumentClick);
+  $('#fab').addEventListener('click', () => {
+    const fab = views[currentView] && views[currentView].fab;
+    if (fab) fab.run();
+  });
+  // Dialogs: close on Cancel and on backdrop tap.
+  for (const dlg of $$('dialog.sheet')) {
+    dlg.addEventListener('click', e => {
+      if (e.target === dlg || e.target.closest('[data-close]')) closeDialog(dlg);
+    });
+  }
+  // Redraw when returning to the app (the date may have changed).
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  // Keep several open tabs in sync.
+  window.addEventListener('storage', e => {
+    if (e.key !== STORAGE_KEY) return;
+    state = loadState();
+    applyTheme();
+    render();
+  });
+  if (window.matchMedia) {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => { if (!state.settings.theme) { applyTheme(); render(); } };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+  }
+});
+
+/* =========================================================
+   Tasks
+   ========================================================= */
+let taskFilter = 'today';
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+
+function compareDue(a, b) {
+  if (a.due === b.due) return 0;
+  if (!a.due) return 1;
+  if (!b.due) return -1;
+  return a.due < b.due ? -1 : 1;
+}
+
+/* by: 'priority' (priority, then date) or 'date' (date, then priority) */
+function sortTasks(list, by = 'date') {
+  return list.slice().sort((a, b) => {
+    const pr = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+    const due = compareDue(a, b);
+    return (by === 'priority' ? pr || due : due || pr) || a.createdAt - b.createdAt;
+  });
+}
+
+function filterTasks(filter) {
+  const today = todayStr();
+  const open = state.tasks.filter(t => !t.done);
+  const done = state.tasks.filter(t => t.done);
+  const byDoneDate = (a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') || b.createdAt - a.createdAt;
+  if (filter === 'today') {
+    return {
+      open: sortTasks(open.filter(t => t.due && t.due <= today), 'priority'),
+      done: done.filter(t => t.doneAt === today).sort(byDoneDate),
+    };
+  }
+  if (filter === 'upcoming') {
+    return {
+      open: sortTasks(open.filter(t => t.due && t.due > today)),
+      done: done.filter(t => t.due && t.due > today).sort(byDoneDate),
+    };
+  }
+  return { open: sortTasks(open), done: done.sort(byDoneDate) };
+}
+
+function bumpActivity(day, n) {
+  const next = (state.activity[day] || 0) + n;
+  if (next > 0) state.activity[day] = next;
+  else delete state.activity[day];
+}
+
+function setTaskDone(id, done) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t || t.done === done) return;
+  if (done) {
+    t.done = true;
+    t.doneAt = todayStr();
+    bumpActivity(t.doneAt, 1);
+  } else {
+    if (t.doneAt) bumpActivity(t.doneAt, -1);
+    t.done = false;
+    t.doneAt = null;
+  }
+  commit();
+  if (done) toast('Nice — task done', { label: 'Undo', run: () => setTaskDone(id, false) });
+}
+
+function taskRow(t) {
+  const today = todayStr();
+  const meta = [`<span class="pill pri-${t.priority}">${cap(t.priority)}</span>`];
+  if (t.done && t.doneAt) {
+    const r = relDay(t.doneAt);
+    meta.push(`<span>Done ${esc(['Today', 'Yesterday'].includes(r) ? r.toLowerCase() : r)}</span>`);
+  } else if (t.due) {
+    const overdue = t.due < today;
+    meta.push(`<span class="${overdue ? 'overdue' : ''}">${overdue ? 'Overdue · ' : ''}${esc(relDay(t.due))}</span>`);
+  }
+  if (t.notes) meta.push(`<span>${ICON.note} Notes</span>`);
+  const label = t.done ? 'Mark as not done' : 'Mark as done';
+  return `
+    <li class="task${t.done ? ' done' : ''}" data-id="${esc(t.id)}" data-pri="${t.priority}">
+      <div class="swipe-hint" aria-hidden="true">${ICON.check}<span>${t.done ? 'Undo' : 'Done'}</span></div>
+      <div class="task-inner">
+        <button class="check" type="button" data-action="toggle-task" aria-label="${label}: ${esc(t.title)}"><span>${ICON.check}</span></button>
+        <button class="task-body" type="button" data-action="edit-task">
+          <span class="task-title">${esc(t.title)}</span>
+          <span class="task-meta">${meta.join('')}</span>
+        </button>
+      </div>
+    </li>`;
+}
+
+function emptyRow(title, detail) {
+  return `<li class="empty"><strong>${esc(title)}</strong>${esc(detail)}</li>`;
+}
+
+function setTaskFilter(filter, redraw = true) {
+  if (!['today', 'upcoming', 'all'].includes(filter)) return;
+  taskFilter = filter;
+  if (redraw) render();
+}
+
+function renderTasks() {
+  const { open, done } = filterTasks(taskFilter);
+  for (const btn of $$('#task-filter button')) {
+    const f = btn.dataset.filter;
+    btn.setAttribute('aria-pressed', String(f === taskFilter));
+    const n = filterTasks(f).open.length;
+    $('.count', btn).textContent = n ? String(n) : '';
+  }
+  const empties = {
+    today: ['Nothing due today', 'Enjoy the calm, or tap + to add a task.'],
+    upcoming: ['Nothing upcoming', 'Tasks with a future due date show up here.'],
+    all: ['No open tasks', 'Tap + to add your first one.'],
+  };
+  $('#task-list').innerHTML = open.length ? open.map(taskRow).join('') : emptyRow(...empties[taskFilter]);
+  $('#done-section').hidden = done.length === 0;
+  $('#done-count').textContent = String(done.length);
+  $('#done-list').innerHTML = done.map(taskRow).join('');
+  $('.swipe-tip').hidden = open.length === 0;
+}
+
+views.tasks = {
+  title: 'Tasks',
+  render: renderTasks,
+  fab: { label: 'Add task', run: () => openTaskDialog() },
+};
+
+/* Tick animation, then save. */
+actions['toggle-task'] = el => {
+  const li = el.closest('.task');
+  const wasDone = li.classList.contains('done');
+  li.classList.add('completing');
+  setTimeout(() => setTaskDone(li.dataset.id, !wasDone), 180);
+};
+actions['edit-task'] = el => openTaskDialog(el.closest('.task').dataset.id);
+
+/* --- Task editor --- */
+function setDueChips() {
+  const due = $('#task-due').value;
+  for (const chip of $$('#due-chips .chip')) {
+    const d = chip.dataset.days;
+    const value = d === '' ? '' : addDays(todayStr(), Number(d));
+    chip.classList.toggle('on', value === due);
+  }
+}
+
+function openTaskDialog(id, defaults = {}) {
+  const t = id ? state.tasks.find(x => x.id === id) : null;
+  const form = $('#task-form');
+  form.reset();
+  form.dataset.id = t ? t.id : '';
+  $('#task-dialog-title').textContent = t ? 'Edit task' : 'New task';
+  $('#task-title').value = t ? t.title : defaults.title || '';
+  const priority = t ? t.priority : defaults.priority || 'medium';
+  $(`#task-form input[name="priority"][value="${priority}"]`).checked = true;
+  let due = t ? t.due || '' : todayStr();
+  if (!t && 'due' in defaults) due = defaults.due || '';
+  else if (!t && taskFilter === 'upcoming' && currentView === 'tasks') due = addDays(todayStr(), 1);
+  $('#task-due').value = due;
+  $('#task-notes').value = t ? t.notes : '';
+  $('#task-delete').hidden = !t;
+  setDueChips();
+  openDialog($('#task-dialog'));
+  if (!t) setTimeout(() => $('#task-title').focus(), 60);
+}
+
+function deleteTask(id) {
+  const index = state.tasks.findIndex(x => x.id === id);
+  if (index < 0) return;
+  const [removed] = state.tasks.splice(index, 1);
+  commit();
+  toast('Task deleted', {
+    label: 'Undo',
+    run: () => { state.tasks.splice(index, 0, removed); commit(); },
+  });
+}
+
+inits.push(function initTaskEditor() {
+  const form = $('#task-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#task-title').value.trim();
+    if (!title) { $('#task-title').focus(); return; }
+    const checked = $('#task-form input[name="priority"]:checked');
+    const data = {
+      title: title.slice(0, 200),
+      priority: checked ? checked.value : 'medium',
+      due: dateOrNull($('#task-due').value),
+      notes: $('#task-notes').value.trim().slice(0, 5000),
+    };
+    const existing = form.dataset.id && state.tasks.find(x => x.id === form.dataset.id);
+    if (existing) Object.assign(existing, data);
+    else state.tasks.push({ id: uid(), ...data, done: false, doneAt: null, createdAt: Date.now() });
+    closeDialog($('#task-dialog'));
+    commit();
+    toast(existing ? 'Task updated' : 'Task added');
+  });
+  $('#task-delete').addEventListener('click', () => {
+    const id = form.dataset.id;
+    closeDialog($('#task-dialog'));
+    if (id) deleteTask(id);
+  });
+  $('#task-due').addEventListener('input', setDueChips);
+  $('#due-chips').addEventListener('click', e => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    const d = chip.dataset.days;
+    $('#task-due').value = d === '' ? '' : addDays(todayStr(), Number(d));
+    setDueChips();
+  });
+  $('#task-filter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-filter]');
+    if (btn) setTaskFilter(btn.dataset.filter);
+  });
+});
+
+/* --- Swipe right to complete (pointer events work for touch and mouse) --- */
+inits.push(function initSwipe() {
+  let drag = null;
+
+  document.addEventListener('pointerdown', e => {
+    const inner = e.target.closest('.task-inner');
+    if (!inner || e.button > 0) return;
+    drag = { inner, li: inner.closest('.task'), x: e.clientX, y: e.clientY, dx: 0, active: false, pointer: e.pointerId };
+  });
+
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } // vertical scroll
+      if (Math.abs(dx) < 10) return;
+      drag.active = true;
+      drag.inner.classList.add('dragging');
+      try { drag.inner.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
+    }
+    drag.dx = Math.max(0, dx);
+    drag.inner.style.transform = `translateX(${drag.dx}px)`;
+    drag.li.classList.toggle('armed', drag.dx > threshold(drag.inner));
+  });
+
+  const threshold = inner => Math.min(110, inner.offsetWidth * 0.35);
+
+  function end(e) {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const d = drag;
+    drag = null;
+    if (!d.active) return;
+    lastSwipeAt = Date.now();
+    d.inner.classList.remove('dragging');
+    if (e.type === 'pointerup' && d.dx > threshold(d.inner)) {
+      d.inner.style.transform = 'translateX(100%)';
+      const wasDone = d.li.classList.contains('done');
+      setTimeout(() => setTaskDone(d.li.dataset.id, !wasDone), 160);
+    } else {
+      d.inner.style.transform = '';
+      d.li.classList.remove('armed');
+    }
+  }
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+});
+
+/* =========================================================
+   Boot
+   ========================================================= */
+function boot() {
+  state = loadState();
+  applyTheme();
+  for (const init of inits) init();
+  showView(location.hash.slice(1) || 'home');
+}
+
+document.addEventListener('DOMContentLoaded', boot);

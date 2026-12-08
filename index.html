@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="A calm personal dashboard for goals and to-dos.">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>Focus</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Focus">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    (function () {
+      var theme = null;
+      try { theme = (JSON.parse(localStorage.getItem('focus.v1') || '{}').settings || {}).theme; } catch (e) {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <h1 id="view-title">Today</h1>
+      <button class="icon-btn" type="button" data-goto="settings" aria-label="Settings">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </header>
+
+    <main id="main">
+      <!-- HOME -->
+      <section class="view" data-view="home" hidden>
+        <p class="eyebrow" id="home-date"></p>
+        <form id="quick-add" class="quick-add" autocomplete="off">
+          <input id="quick-title" class="input" type="text" maxlength="200" placeholder="Add a task for today…" aria-label="New task for today" enterkeyhint="done">
+          <button class="btn btn-primary btn-square" type="submit" aria-label="Add task">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </form>
+        <div class="card">
+          <div class="card-head"><h2>Top 3 today</h2><span class="subtle" id="day-summary"></span></div>
+          <div class="progress slim" id="day-progress" aria-hidden="true"><span></span></div>
+          <ul class="task-list" id="top3"></ul>
+          <button class="link-btn" id="top3-more" type="button" data-goto="tasks" data-filter="today" hidden></button>
+        </div>
+        <div class="card" id="home-goals-card" hidden>
+          <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
+          <ul class="mini-goals" id="home-goals"></ul>
+        </div>
+      </section>
+
+      <!-- TASKS -->
+      <section class="view" data-view="tasks" hidden>
+        <div class="segmented" id="task-filter" role="group" aria-label="Filter tasks">
+          <button type="button" data-filter="today">Today <span class="count"></span></button>
+          <button type="button" data-filter="upcoming">Upcoming <span class="count"></span></button>
+          <button type="button" data-filter="all">All <span class="count"></span></button>
+        </div>
+        <p class="hint swipe-tip">Tip: swipe a task right to complete it.</p>
+        <ul class="task-list" id="task-list"></ul>
+        <details class="done-section" id="done-section">
+          <summary>Done <span class="count" id="done-count"></span></summary>
+          <ul class="task-list" id="done-list"></ul>
+        </details>
+      </section>
+
+      <!-- GOALS -->
+      <section class="view" data-view="goals" hidden>
+        <div id="goal-list"></div>
+      </section>
+
+      <!-- WEEK -->
+      <section class="view" data-view="week" hidden>
+        <div id="week"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" data-view="settings" hidden>
+        <div class="card">
+          <h2>Appearance</h2>
+          <div class="row">
+            <div>
+              <div class="row-title">Dark theme</div>
+              <div class="subtle" id="theme-note">Following your device</div>
+            </div>
+            <button id="theme-switch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Dark theme"><span></span></button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Backup</h2>
+          <div class="row">
+            <div>
+              <div class="row-title">Export</div>
+              <div class="subtle">Download all data as a JSON file</div>
+            </div>
+            <button class="btn" type="button" id="export-btn">Export</button>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Import</div>
+              <div class="subtle">Replace data with a backup file</div>
+            </div>
+            <label class="btn" for="import-file">Import</label>
+            <input type="file" id="import-file" accept="application/json,.json" class="sr-only">
+          </div>
+        </div>
+        <div class="card">
+          <h2>Data</h2>
+          <div class="row">
+            <div>
+              <div class="row-title">Storage</div>
+              <div class="subtle" id="storage-note">Saved on this device only</div>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Erase everything</div>
+              <div class="subtle">Export a backup first</div>
+            </div>
+            <button class="btn btn-danger" type="button" id="reset-btn">Erase</button>
+          </div>
+        </div>
+        <p class="footnote">Focus · works offline · your data never leaves this device</p>
+      </section>
+    </main>
+  </div>
+
+  <button id="fab" class="fab" type="button" aria-label="Add" hidden>
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <nav class="tabbar" aria-label="Main">
+    <div class="tabbar-inner">
+      <button class="tab" type="button" data-goto="home">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="tab" type="button" data-goto="tasks">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5 2.5-2.5"/></svg>
+        <span>Tasks</span>
+      </button>
+      <button class="tab" type="button" data-goto="goals">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
+        <span>Goals</span>
+      </button>
+      <button class="tab" type="button" data-goto="week">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16v-4M12 16V6M17 16V9"/></svg>
+        <span>Week</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Task editor -->
+  <dialog id="task-dialog" class="sheet" aria-labelledby="task-dialog-title">
+    <form id="task-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="task-dialog-title">New task</h2>
+      <label class="field">
+        <span>Title</span>
+        <input id="task-title" class="input" type="text" required maxlength="200" enterkeyhint="done">
+      </label>
+      <fieldset class="field">
+        <legend>Priority</legend>
+        <div class="segmented">
+          <label><input type="radio" name="priority" value="high"><span>High</span></label>
+          <label><input type="radio" name="priority" value="medium"><span>Medium</span></label>
+          <label><input type="radio" name="priority" value="low"><span>Low</span></label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="task-due">Due date</label>
+        <input id="task-due" class="input" type="date">
+        <div class="chips" id="due-chips">
+          <button type="button" class="chip" data-days="0">Today</button>
+          <button type="button" class="chip" data-days="1">Tomorrow</button>
+          <button type="button" class="chip" data-days="7">Next week</button>
+          <button type="button" class="chip" data-days="">No date</button>
+        </div>
+      </div>
+      <label class="field">
+        <span>Notes</span>
+        <textarea id="task-notes" class="input" rows="3" maxlength="5000"></textarea>
+      </label>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="task-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Goal editor -->
+  <dialog id="goal-dialog" class="sheet" aria-labelledby="goal-dialog-title">
+    <form id="goal-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="goal-dialog-title">New goal</h2>
+      <label class="field">
+        <span>Goal</span>
+        <input id="goal-title" class="input" type="text" required maxlength="200" placeholder="e.g. Run a half marathon">
+      </label>
+      <label class="field">
+        <span>Target</span>
+        <input id="goal-target" class="input" type="text" maxlength="200" placeholder="e.g. 21 km in under 2 hours">
+      </label>
+      <label class="field">
+        <span>Deadline</span>
+        <input id="goal-deadline" class="input" type="date">
+      </label>
+      <div class="field">
+        <label for="goal-progress" class="range-label">Progress <output id="goal-progress-out" for="goal-progress">0%</output></label>
+        <input id="goal-progress" type="range" min="0" max="100" step="5" value="0">
+        <p class="hint" id="goal-progress-hint" hidden>Calculated automatically from milestones.</p>
+      </div>
+      <div class="field">
+        <span class="field-label">Milestones <span class="subtle">(optional)</span></span>
+        <ul class="ms-editor" id="ms-editor"></ul>
+        <button type="button" class="btn btn-ghost add-ms" id="ms-add">+ Add milestone</button>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="goal-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
