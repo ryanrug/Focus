@@ -544,6 +544,7 @@ inits.push(function initSwipe() {
       if (Math.abs(dx) < 10) return;
       drag.active = true;
       drag.inner.classList.add('dragging');
+      drag.li.classList.add('swiping');
       try { drag.inner.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
     }
     drag.dx = Math.max(0, dx);
@@ -567,10 +568,74 @@ inits.push(function initSwipe() {
     } else {
       d.inner.style.transform = '';
       d.li.classList.remove('armed');
+      setTimeout(() => d.li.classList.remove('swiping'), 220);
     }
   }
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);
+});
+
+/* =========================================================
+   Home — today's Top 3
+   ========================================================= */
+
+/* Most important open tasks for today: due today/overdue by priority,
+   then undated tasks by priority to fill any empty slots. */
+function topThree() {
+  const today = todayStr();
+  const open = state.tasks.filter(t => !t.done);
+  const dueNow = sortTasks(open.filter(t => t.due && t.due <= today), 'priority');
+  const undated = sortTasks(open.filter(t => !t.due), 'priority');
+  return { top: dueNow.concat(undated).slice(0, 3), dueNow: dueNow.length };
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+function renderHome() {
+  const today = todayStr();
+  $('#home-date').textContent = `${greeting()} · ${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+
+  const { top, dueNow } = topThree();
+  $('#top3').innerHTML = top.length
+    ? top.map(taskRow).join('')
+    : emptyRow('All clear for today', 'Add a task above, or plan ahead in Tasks.');
+
+  const more = dueNow - top.filter(t => t.due && t.due <= today).length;
+  const moreBtn = $('#top3-more');
+  moreBtn.hidden = more <= 0;
+  moreBtn.textContent = `+${more} more due today →`;
+
+  const doneToday = state.activity[today] || 0;
+  const total = doneToday + dueNow;
+  $('#day-summary').textContent = total ? `${doneToday} of ${total} done` : '';
+  $('#day-progress').hidden = total === 0;
+  $('#day-progress > span').style.width = `${total ? Math.round((doneToday / total) * 100) : 0}%`;
+
+  if (typeof renderHomeGoals === 'function') renderHomeGoals();
+}
+
+views.home = {
+  title: 'Today',
+  render: renderHome, // the inline quick-add replaces the floating button here
+};
+
+inits.push(function initQuickAdd() {
+  $('#quick-add').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = $('#quick-title');
+    const title = input.value.trim();
+    if (!title) { openTaskDialog(null, { due: todayStr() }); return; }
+    state.tasks.push({
+      id: uid(), title: title.slice(0, 200), priority: 'medium', due: todayStr(),
+      notes: '', done: false, doneAt: null, createdAt: Date.now(),
+    });
+    input.value = '';
+    commit();
+    toast('Added for today');
+  });
 });
 
 /* =========================================================
