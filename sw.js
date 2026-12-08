@@ -1,6 +1,6 @@
 /* Focus service worker — makes the app work offline.
    Bump CACHE whenever you change a cached file so installed copies update. */
-const CACHE = 'focus-v1';
+const CACHE = 'focus-v2';
 const ASSETS = [
   './',
   './index.html',

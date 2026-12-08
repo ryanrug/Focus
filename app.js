@@ -18,7 +18,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 let storageAvailable = true;
 
 function defaultState() {
-  return { version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null } };
+  return {
+    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null },
+    // Google Calendar: clientId is your OAuth client ID (not a secret); events is an offline cache.
+    calendar: { clientId: '', lastSync: 0, events: [], pendingDeletes: [] },
+  };
 }
 
 function readStorage(key) {
@@ -101,6 +105,12 @@ function normalizeTask(t) {
     done,
     doneAt: done ? dateOrNull(t.doneAt) || todayStr() : null,
     createdAt: timeOr(t.createdAt, Date.now()),
+    updatedAt: timeOr(t.updatedAt, timeOr(t.createdAt, Date.now())),
+    // Google Calendar link (see the Calendar section)
+    calEventId: text(t.calEventId, 1024) || null,
+    calRemoteUpdated: text(t.calRemoteUpdated, 64) || null,
+    calLocalSynced: timeOr(t.calLocalSynced, 0),
+    calSync: t.calSync !== false,
   };
 }
 
@@ -134,6 +144,18 @@ function normalizeState(s) {
   }
   if (s.settings && (s.settings.theme === 'light' || s.settings.theme === 'dark')) {
     out.settings.theme = s.settings.theme;
+  }
+  const c = s.calendar;
+  if (c && typeof c === 'object') {
+    out.calendar.clientId = text(c.clientId, 200).trim();
+    out.calendar.lastSync = timeOr(c.lastSync, 0);
+    if (Array.isArray(c.events)) {
+      out.calendar.events = c.events
+        .filter(e => e && typeof e === 'object' && typeof e.start === 'string')
+        .slice(0, 500)
+        .map(e => ({ id: text(e.id, 1024), title: text(e.title, 300) || '(No title)', start: e.start, end: text(e.end, 40), allDay: Boolean(e.allDay), link: text(e.link, 2000) }));
+    }
+    if (Array.isArray(c.pendingDeletes)) out.calendar.pendingDeletes = c.pendingDeletes.filter(id => typeof id === 'string').slice(0, 500);
   }
   return out;
 }
@@ -228,6 +250,7 @@ function render() {
 function commit() {
   saveState();
   render();
+  if (typeof scheduleCalendarSync === 'function') scheduleCalendarSync();
 }
 
 function applyTheme() {
@@ -353,6 +376,11 @@ function filterTasks(filter) {
   return { open: sortTasks(open), done: done.sort(byDoneDate) };
 }
 
+function newTask(data) {
+  const now = Date.now();
+  return normalizeTask({ id: uid(), ...data, done: false, createdAt: now, updatedAt: now });
+}
+
 function bumpActivity(day, n) {
   const next = (state.activity[day] || 0) + n;
   if (next > 0) state.activity[day] = next;
@@ -362,6 +390,7 @@ function bumpActivity(day, n) {
 function setTaskDone(id, done) {
   const t = state.tasks.find(x => x.id === id);
   if (!t || t.done === done) return;
+  t.updatedAt = Date.now();
   if (done) {
     t.done = true;
     t.doneAt = todayStr();
@@ -386,6 +415,7 @@ function taskRow(t) {
     meta.push(`<span class="${overdue ? 'overdue' : ''}">${overdue ? 'Overdue · ' : ''}${esc(relDay(t.due))}</span>`);
   }
   if (t.notes) meta.push(`<span>${ICON.note} Notes</span>`);
+  if (t.calEventId) meta.push(`<span title="In Google Calendar">${ICON_CAL}<span class="sr-only">In Google Calendar</span></span>`);
   const label = t.done ? 'Mark as not done' : 'Mark as done';
   return `
     <li class="task${t.done ? ' done' : ''}" data-id="${esc(t.id)}" data-pri="${t.priority}">
@@ -479,10 +509,15 @@ function deleteTask(id) {
   const index = state.tasks.findIndex(x => x.id === id);
   if (index < 0) return;
   const [removed] = state.tasks.splice(index, 1);
+  if (removed.calEventId) state.calendar.pendingDeletes.push(removed.calEventId);
   commit();
   toast('Task deleted', {
     label: 'Undo',
-    run: () => { state.tasks.splice(index, 0, removed); commit(); },
+    run: () => {
+      state.tasks.splice(index, 0, removed);
+      state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(id => id !== removed.calEventId);
+      commit();
+    },
   });
 }
 
@@ -500,8 +535,8 @@ inits.push(function initTaskEditor() {
       notes: $('#task-notes').value.trim().slice(0, 5000),
     };
     const existing = form.dataset.id && state.tasks.find(x => x.id === form.dataset.id);
-    if (existing) Object.assign(existing, data);
-    else state.tasks.push({ id: uid(), ...data, done: false, doneAt: null, createdAt: Date.now() });
+    if (existing) Object.assign(existing, data, { updatedAt: Date.now(), calSync: true }); // editing re-enables calendar sync
+    else state.tasks.push(newTask(data));
     closeDialog($('#task-dialog'));
     commit();
     toast(existing ? 'Task updated' : 'Task added');
@@ -615,6 +650,7 @@ function renderHome() {
   $('#day-progress > span').style.width = `${total ? Math.round((doneToday / total) * 100) : 0}%`;
 
   if (typeof renderHomeGoals === 'function') renderHomeGoals();
+  if (typeof renderHomeCalendar === 'function') renderHomeCalendar();
 }
 
 views.home = {
@@ -628,10 +664,7 @@ inits.push(function initQuickAdd() {
     const input = $('#quick-title');
     const title = input.value.trim();
     if (!title) { openTaskDialog(null, { due: todayStr() }); return; }
-    state.tasks.push({
-      id: uid(), title: title.slice(0, 200), priority: 'medium', due: todayStr(),
-      notes: '', done: false, doneAt: null, createdAt: Date.now(),
-    });
+    state.tasks.push(newTask({ title: title.slice(0, 200), priority: 'medium', due: todayStr(), notes: '' }));
     input.value = '';
     commit();
     toast('Added for today');
@@ -962,6 +995,7 @@ function renderSettings() {
     ? `Saved on this device only · ${plural(state.tasks.length, 'task')}, ${plural(state.goals.length, 'goal')}`
     : 'Storage is blocked in this browser — changes won’t be kept.';
   $('#reset-btn').disabled = n === 0 && !Object.keys(state.activity).length;
+  if (typeof renderCalendarSettings === 'function') renderCalendarSettings();
 }
 
 views.settings = { title: 'Settings', render: renderSettings };
@@ -1024,11 +1058,419 @@ inits.push(function initSettings() {
   $('#reset-btn').addEventListener('click', () => {
     if (!confirm('Erase all tasks, goals and history from this device? This can’t be undone.')) return;
     const theme = state.settings.theme;
+    const clientId = state.calendar.clientId;
     state = defaultState();
     state.settings.theme = theme;
+    state.calendar.clientId = clientId;
     commit();
     toast('All data erased');
   });
+});
+
+/* =========================================================
+   Google Calendar — two-way sync in plain JS (no Google libraries)
+
+   • Tasks with a due date ⇄ all-day events in your primary calendar.
+     Each event carries the task id in a private extended property.
+   • When both sides changed since the last sync, the newer change wins.
+   • "✓ " at the start of an event title means the task is done.
+   • An event deleted in Google stops syncing that task (the task is kept).
+   • Your other events are cached for the Home screen (works offline).
+   Sign-in uses Google's OAuth token flow; the token lives in
+   localStorage under its own key (never exported) and expires in ~1 hour.
+   ========================================================= */
+const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const GCAL_EVENTS = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+const TOKEN_KEY = 'focus.googleToken';
+const OAUTH_STATE_KEY = 'focus.oauthState';
+const DONE_MARK = '✓ ';
+const ICON_CAL = svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>');
+
+let calSyncing = false;
+let calError = '';
+let calSyncTimer = null;
+let pendingOAuthResult = null;
+
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
+function getToken() {
+  const raw = readStorage(TOKEN_KEY);
+  if (!raw) return null;
+  try {
+    const t = JSON.parse(raw);
+    return t && typeof t.token === 'string' && t.expiresAt > Date.now() + 60000 ? t.token : null;
+  } catch (err) {
+    return null;
+  }
+}
+function saveToken(token, expiresIn) {
+  writeStorage(TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + (Number(expiresIn) || 3600) * 1000 }));
+}
+const clearToken = () => removeStorage(TOKEN_KEY);
+const calSetUp = () => Boolean(state.calendar.clientId);
+const calWasConnected = () => calSetUp() && state.calendar.lastSync > 0;
+
+/* ---------- Sign-in ---------- */
+function connectGoogle() {
+  const clientId = state.calendar.clientId;
+  if (!clientId) { toast('Add your Google client ID first.'); return; }
+  if (!window.isSecureContext) { toast('Google sign-in needs HTTPS (or localhost).'); return; }
+  const nonce = uid();
+  writeStorage(OAUTH_STATE_KEY, nonce);
+  const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri(),
+    response_type: 'token',
+    scope: GCAL_SCOPE,
+    state: nonce,
+    include_granted_scopes: 'true',
+  });
+  // Installed apps sign in in the same window; browsers use a popup.
+  const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+  const popup = standalone ? null : window.open(url, 'focus-google-signin', 'width=480,height=640');
+  if (!popup) location.assign(url);
+}
+
+/* Called first thing at boot. Google sends us back to this page with the token in the hash. */
+function handleOAuthReturn() {
+  const hash = location.hash.slice(1);
+  if (!/(^|&)(access_token|error)=/.test(hash)) return null;
+  const params = new URLSearchParams(hash);
+  const expected = readStorage(OAUTH_STATE_KEY);
+  removeStorage(OAUTH_STATE_KEY);
+  history.replaceState(null, '', location.pathname + '#settings');
+  let result;
+  if (params.get('error')) result = { ok: false, error: params.get('error') };
+  else if (!expected || params.get('state') !== expected) result = { ok: false, error: 'state_mismatch' };
+  else { saveToken(params.get('access_token'), params.get('expires_in')); result = { ok: true }; }
+
+  if (window.opener && window.opener !== window) {
+    // We're the popup: tell the app (the token is already in shared storage) and close.
+    try { window.opener.postMessage({ type: 'focus-oauth', ok: result.ok, error: result.error }, location.origin); } catch (err) { /* ignore */ }
+    document.body.textContent = result.ok ? 'Connected — you can close this window.' : 'Sign-in failed — you can close this window.';
+    window.close();
+    return 'popup';
+  }
+  pendingOAuthResult = result;
+  return 'redirect';
+}
+
+function onOAuthResult(result) {
+  if (result.ok) {
+    calError = '';
+    toast('Connected to Google Calendar');
+    syncCalendar({ interactive: true });
+  } else {
+    toast(result.error === 'access_denied' ? 'Calendar access wasn’t granted.' : 'Google sign-in failed — please try again.');
+  }
+  render();
+}
+
+function disconnectGoogle() {
+  if (!confirm('Disconnect Google Calendar?\n\nEvents already created stay in your calendar.')) return;
+  const token = getToken();
+  clearToken();
+  if (token) {
+    fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'token=' + encodeURIComponent(token),
+    }).catch(() => {});
+  }
+  for (const t of state.tasks) Object.assign(t, { calEventId: null, calRemoteUpdated: null, calLocalSynced: 0, calSync: true });
+  Object.assign(state.calendar, { lastSync: 0, events: [], pendingDeletes: [] });
+  calError = '';
+  commit();
+  toast('Google Calendar disconnected');
+}
+
+/* ---------- API ---------- */
+class AuthError extends Error {}
+
+async function gcal(path, { method = 'GET', query, body } = {}) {
+  const token = getToken();
+  if (!token) throw new AuthError('Not signed in');
+  const url = new URL(GCAL_EVENTS + path);
+  if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  const res = await fetch(url, {
+    method,
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) { clearToken(); throw new AuthError('Sign-in expired'); }
+  if (method === 'DELETE' && [204, 404, 410].includes(res.status)) return null;
+  if (!res.ok) throw new Error(`Google Calendar replied ${res.status}`);
+  return res.status === 204 ? null : res.json();
+}
+
+async function listAll(query) {
+  const items = [];
+  let pageToken = '';
+  do {
+    const page = await gcal('', { query: { ...query, ...(pageToken ? { pageToken } : {}) } });
+    items.push(...(page.items || []));
+    pageToken = page.nextPageToken || '';
+  } while (pageToken);
+  return items;
+}
+
+/* ---------- Mapping ---------- */
+function eventDate(ev) {
+  if (!ev.start) return null;
+  if (ev.start.date) return ev.start.date;
+  return ev.start.dateTime ? toDateStr(new Date(ev.start.dateTime)) : null;
+}
+
+function plainText(html) {
+  if (!html) return '';
+  const withBreaks = String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n');
+  return (new DOMParser().parseFromString(withBreaks, 'text/html').body.textContent || '').trim();
+}
+
+function parseSummary(summary) {
+  const s = (summary || '').trim();
+  const done = s.startsWith('✓');
+  return { done, title: done ? s.replace(/^✓\s*/, '') : s };
+}
+
+function taskToEvent(t, existing) {
+  const body = {
+    summary: (t.done ? DONE_MARK : '') + t.title,
+    description: t.notes,
+    transparency: 'transparent', // all-day tasks don't block your time
+    extendedProperties: { private: { focusApp: '1', focusTaskId: t.id, focusPriority: t.priority } },
+  };
+  // Only send the date when it changed, so an event you made "timed" in Google stays timed.
+  if (!existing || eventDate(existing) !== t.due) {
+    body.start = { date: t.due };
+    body.end = { date: addDays(t.due, 1) };
+  }
+  return body;
+}
+
+function markLinked(t, ev) {
+  t.calEventId = ev.id;
+  t.calRemoteUpdated = ev.updated;
+  t.calLocalSynced = Date.now();
+}
+function unlink(t) {
+  Object.assign(t, { calEventId: null, calRemoteUpdated: null, calLocalSynced: 0 });
+}
+
+function applyRemote(t, ev) {
+  const { title, done } = parseSummary(ev.summary);
+  if (title) t.title = title.slice(0, 200);
+  const due = eventDate(ev);
+  if (due) t.due = due;
+  t.notes = plainText(ev.description).slice(0, 5000);
+  if (done !== t.done) {
+    if (done) { t.done = true; t.doneAt = todayStr(); bumpActivity(t.doneAt, 1); }
+    else { if (t.doneAt) bumpActivity(t.doneAt, -1); t.done = false; t.doneAt = null; }
+  }
+}
+
+/* ---------- Sync ---------- */
+async function syncCalendar({ interactive = false } = {}) {
+  if (calSyncing || !calSetUp()) return;
+  if (!getToken()) { if (interactive) connectGoogle(); return; }
+  if (!navigator.onLine) { if (interactive) toast('You’re offline — sync will run when you’re back online.'); return; }
+  calSyncing = true;
+  calError = '';
+  render();
+  const stats = { created: 0, updated: 0, pulled: 0, imported: 0, removed: 0 };
+  try {
+    // 1. Deletions made in the app.
+    for (const id of state.calendar.pendingDeletes.slice()) {
+      await gcal('/' + encodeURIComponent(id), { method: 'DELETE' });
+      state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(x => x !== id);
+      stats.removed++;
+    }
+
+    // 2. All events this app created (including ones deleted in Google).
+    const remote = new Map();
+    for (const ev of await listAll({ privateExtendedProperty: 'focusApp=1', showDeleted: 'true', maxResults: '2500' })) {
+      const id = ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.focusTaskId;
+      if (id) remote.set(id, ev);
+    }
+
+    // 3. Walk the tasks.
+    for (const t of state.tasks) {
+      const ev = remote.get(t.id);
+      remote.delete(t.id);
+      const live = ev && ev.status !== 'cancelled';
+      const wanted = Boolean(t.due) && t.calSync;
+
+      if (!wanted) {
+        if (live && t.calEventId) { await gcal('/' + encodeURIComponent(ev.id), { method: 'DELETE' }); stats.removed++; }
+        if (t.calEventId) unlink(t);
+        continue;
+      }
+      if (!live) {
+        if (t.calEventId) { t.calSync = false; unlink(t); continue; } // deleted in Google: stop syncing, keep the task
+        markLinked(t, await gcal('', { method: 'POST', body: taskToEvent(t) }));
+        stats.created++;
+        continue;
+      }
+      const remoteChanged = ev.updated !== t.calRemoteUpdated;
+      const localChanged = t.updatedAt > t.calLocalSynced;
+      if (remoteChanged && (!localChanged || Date.parse(ev.updated) >= t.updatedAt)) {
+        applyRemote(t, ev);
+        markLinked(t, ev);
+        stats.pulled++;
+      } else if (localChanged) {
+        markLinked(t, await gcal('/' + encodeURIComponent(ev.id), { method: 'PATCH', body: taskToEvent(t, ev) }));
+        stats.updated++;
+      } else {
+        markLinked(t, ev);
+      }
+    }
+
+    // 4. Events for tasks this device doesn't have (e.g. added on another device).
+    for (const [taskId, ev] of remote) {
+      if (ev.status === 'cancelled' || !eventDate(ev)) continue;
+      const { title, done } = parseSummary(ev.summary);
+      const pri = ev.extendedProperties.private.focusPriority;
+      const t = normalizeTask({
+        id: taskId, title: title || '(No title)', priority: pri, due: eventDate(ev), notes: plainText(ev.description),
+        done, doneAt: done ? eventDate(ev) : null, createdAt: Date.parse(ev.created) || Date.now(), updatedAt: Date.parse(ev.updated) || Date.now(),
+      });
+      if (!t) continue;
+      markLinked(t, ev);
+      state.tasks.push(t);
+      stats.imported++;
+    }
+
+    // 5. Your other events, today and the coming week, for the Home screen.
+    const start = parseDate(todayStr());
+    const end = parseDate(addDays(todayStr(), 8));
+    const upcoming = await gcal('', { query: { timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '100' } });
+    state.calendar.events = (upcoming.items || [])
+      .filter(ev => ev.status !== 'cancelled' && !(ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.focusApp))
+      .map(ev => ({
+        id: ev.id,
+        title: ev.summary || '(No title)',
+        start: ev.start.dateTime || ev.start.date,
+        end: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
+        allDay: Boolean(ev.start.date),
+        link: typeof ev.htmlLink === 'string' && ev.htmlLink.startsWith('https://') ? ev.htmlLink : '',
+      }));
+
+    state.calendar.lastSync = Date.now();
+    saveState();
+    if (interactive) {
+      const changes = stats.created + stats.updated + stats.pulled + stats.imported + stats.removed;
+      toast(changes ? `Synced · ${plural(changes, 'change')}` : 'Calendar is up to date');
+    }
+  } catch (err) {
+    saveState(); // keep whatever was linked before the error
+    calError = err instanceof AuthError ? 'Google sign-in expired — reconnect to sync.' : `Sync failed (${err.message}). Will retry.`;
+    console.warn('Calendar sync failed', err);
+    if (interactive) toast(calError);
+  } finally {
+    calSyncing = false;
+    render();
+  }
+}
+
+/* Sync a few seconds after local changes, and when the app comes back into view. */
+function scheduleCalendarSync(delay = 4000) {
+  if (!calSetUp() || !getToken()) return;
+  clearTimeout(calSyncTimer);
+  calSyncTimer = setTimeout(() => syncCalendar(), delay);
+}
+function syncIfStale() {
+  if (calSetUp() && getToken() && Date.now() - state.calendar.lastSync > 2 * 60 * 1000) syncCalendar();
+}
+
+/* ---------- Home: today's calendar ---------- */
+function eventsOn(day) {
+  return state.calendar.events.filter(e => {
+    if (e.allDay) return e.start <= day && (e.end ? e.end > day : e.start === day);
+    return toDateStr(new Date(e.start)) === day;
+  });
+}
+const timeOf = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+function timeAgo(ms) {
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  return hours < 24 ? `${hours} h ago` : formatDate(toDateStr(new Date(ms)));
+}
+
+function eventRow(e, showDay) {
+  const when = e.allDay ? 'All day' : timeOf(e.start);
+  const day = showDay ? `${esc(relDay(e.allDay ? e.start : toDateStr(new Date(e.start))))} · ` : '';
+  const inner = `<span class="event-time">${day}${esc(when)}</span><span class="event-title">${esc(e.title)}</span>`;
+  return `<li>${e.link ? `<a class="event" href="${esc(e.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="event">${inner}</div>`}</li>`;
+}
+
+function renderHomeCalendar() {
+  const card = $('#cal-card');
+  card.hidden = !calWasConnected();
+  if (card.hidden) return;
+  const today = todayStr();
+  const todays = eventsOn(today);
+  let html = todays.map(e => eventRow(e, false)).join('');
+  if (!todays.length) {
+    const next = state.calendar.events.find(e => (e.allDay ? e.start : toDateStr(new Date(e.start))) > today);
+    html = `<li class="subtle event-empty">Nothing else scheduled today.</li>${next ? eventRow(next, true) : ''}`;
+  }
+  $('#cal-events').innerHTML = html;
+  const expired = !getToken();
+  $('#cal-reconnect').hidden = !expired;
+  $('#cal-card-note').textContent = calSyncing ? 'Syncing…' : expired ? 'Offline copy' : `Updated ${timeAgo(state.calendar.lastSync)}`;
+}
+
+/* ---------- Settings ---------- */
+function renderCalendarSettings() {
+  const input = $('#gcal-client');
+  if (document.activeElement !== input) input.value = state.calendar.clientId;
+  $('#gcal-redirect').textContent = redirectUri();
+  const token = getToken();
+  let title, status;
+  if (!calSetUp()) { title = 'Not set up'; status = 'Paste your client ID above, then connect.'; }
+  else if (token) {
+    title = 'Connected';
+    status = calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Last synced ${timeAgo(state.calendar.lastSync)}` : 'Ready to sync';
+  } else if (calWasConnected()) { title = 'Sign-in expired'; status = 'Google sign-ins last about an hour. Reconnect to sync.'; }
+  else { title = 'Not connected'; status = 'Connect to start syncing.'; }
+  $('#gcal-status-title').textContent = title;
+  $('#gcal-status').textContent = calError ? `${status} · ${calError}` : status;
+  $('#gcal-connect').hidden = Boolean(token);
+  $('#gcal-connect').disabled = !calSetUp();
+  $('#gcal-connect').textContent = calWasConnected() ? 'Reconnect' : 'Connect';
+  $('#gcal-sync').hidden = !token;
+  $('#gcal-sync').disabled = calSyncing;
+  $('#gcal-disconnect-row').hidden = !(token || calWasConnected());
+}
+
+inits.push(function initCalendar() {
+  $('#gcal-client').addEventListener('change', e => {
+    const id = e.target.value.trim();
+    if (id && !/\.apps\.googleusercontent\.com$/.test(id)) toast('That doesn’t look like a Google client ID (…apps.googleusercontent.com).');
+    if (id !== state.calendar.clientId) {
+      state.calendar.clientId = id;
+      clearToken();
+      commit();
+    }
+  });
+  $('#gcal-connect').addEventListener('click', connectGoogle);
+  $('#gcal-sync').addEventListener('click', () => syncCalendar({ interactive: true }));
+  $('#gcal-disconnect').addEventListener('click', disconnectGoogle);
+  $('#cal-reconnect').addEventListener('click', connectGoogle);
+
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== 'focus-oauth') return;
+    onOAuthResult(e.data);
+  });
+  window.addEventListener('storage', e => { if (e.key === TOKEN_KEY) render(); });
+  window.addEventListener('online', syncIfStale);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncIfStale(); });
+
+  if (pendingOAuthResult) setTimeout(() => onOAuthResult(pendingOAuthResult), 0);
+  else setTimeout(syncIfStale, 500);
 });
 
 /* =========================================================
@@ -1053,6 +1495,8 @@ inits.push(function initPwa() {
    Boot
    ========================================================= */
 function boot() {
+  // Returning from Google sign-in? (handled before anything else is drawn)
+  if (typeof handleOAuthReturn === 'function' && handleOAuthReturn() === 'popup') return;
   state = loadState();
   applyTheme();
   for (const init of inits) init();
