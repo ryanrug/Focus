@@ -817,15 +817,37 @@ const HERO_QUOTES = [
   ['Slow growth is still growth.', 'Keep going.'],
   ['Future you will thank you.', 'Start today.'],
 ];
-const AFFIRMATIONS = [
-  'Small progress is still progress.',
-  'I am allowed to rest and begin again.',
-  'Every day is a fresh start.',
-  'I am building a life I love.',
-  'Done is better than perfect.',
-  'I do what I can, with what I have.',
-  'I trust the process.',
-  'My pace is the right pace.',
+const AFFIRMATIONS = [ // "25 Mantras for a Grounded Life" — one a week, in order
+  // Peaceful
+  'I do not have to solve everything today; I can take the next gentle step.',
+  'I can pause before I react. Calm is something I can practice.',
+  'I am allowed to protect my peace without explaining every choice.',
+  'Not everything that feels urgent is mine to carry.',
+  'I can let a hard moment be a hard moment—not a hard life.',
+  // Free
+  'I am allowed to build a life that reflects what matters to me.',
+  'I can choose what deserves my energy, and release what does not.',
+  'I do not need permission to change direction.',
+  'My worth is not measured by how much I accomplish.',
+  'I can make room for joy without earning it first.',
+  // Connected
+  'Being present matters more than making every moment perfect.',
+  'Small moments of attention create a meaningful life.',
+  'I can love my family deeply while still making space for myself.',
+  'I can ask for what I need with honesty and kindness.',
+  'I deserve relationships where care, respect, and effort go both ways.',
+  // Inspired
+  'My ideas are worth exploring, even before I know exactly where they will lead.',
+  'I can create meaningful work at a pace that supports my life.',
+  'I bring curiosity, compassion, and skill to the work I do.',
+  'Progress is built through small, consistent acts of courage.',
+  'I am allowed to want more—and to define what “more” means for me.',
+  // Grounded
+  'I can trust myself to meet what comes, one step at a time.',
+  'I do not need to prove that I am good enough; I already belong.',
+  'I can hold boundaries and still have a soft heart.',
+  'I return to what is true: my values, my people, and the life I am building.',
+  'I am becoming—not behind, not failing, simply becoming.',
 ];
 function dayIndex() {
   const now = new Date();
@@ -1808,7 +1830,7 @@ function renderMantraSettings() {
   if (document.activeElement !== input) input.value = state.settings.mantras.join('\n');
   $('#mantra-now').textContent = state.settings.mantras.length
     ? `${plural(state.settings.mantras.length, 'mantra')} · this week: “${currentMantra()}”`
-    : 'Until you add your own, Focus uses a few built-in ones.';
+    : `Using the 25 built-in mantras · this week: “${currentMantra()}”`;
 }
 settingsCards.push(renderMantraSettings);
 
