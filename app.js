@@ -815,7 +815,6 @@ const HERO_QUOTES = [
   ['Make today count.', 'Gently, but surely.'],
   ['Begin where you are.', 'Use what you have.'],
   ['Slow growth is still growth.', 'Keep going.'],
-  ['Future you will thank you.', 'Start today.'],
 ];
 const AFFIRMATIONS = [ // "25 Mantras for a Grounded Life" — one a week, in order
   // Peaceful
