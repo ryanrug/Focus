@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -95,7 +95,7 @@
               <p class="mood-caption">Focus on the good <span aria-hidden="true">♡</span></p>
             </div>
             <div class="card affirmation">
-              <h2>Today’s affirmation</h2>
+              <h2>This week’s mantra</h2>
               <p class="affirmation-text" id="affirmation"></p>
               <span class="heart" aria-hidden="true">♡</span>
             </div>
@@ -188,6 +188,14 @@
             <div class="subtle">Events already created stay in your calendar.</div>
             <button class="btn btn-danger" type="button" id="gcal-disconnect">Disconnect</button>
           </div>
+        </div>
+        <div class="card" id="mantras-card">
+          <h2>Mantras</h2>
+          <label class="field">
+            <span>One per line — a new one shows on Home each Monday</span>
+            <textarea id="mantras-input" class="input" rows="6" placeholder="Small progress is still progress.&#10;I am allowed to rest.&#10;Slow and steady."></textarea>
+          </label>
+          <p class="hint" id="mantra-now"></p>
         </div>
         <div class="card" id="photos-card">
           <h2>Photos</h2>
@@ -428,6 +436,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

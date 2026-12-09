@@ -6,16 +6,29 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
 
 ## Features
 
-- **Home** – your *Top 3* for today, a quick-add box and a snapshot of active goals.
+- **Home** – a daily quote over your own banner photo, a personal greeting, your *Top 3* for
+  today, quick-add, daily habits, today's meals, today's calendar, goals, currently reading,
+  a mood board of your photos, and this week's mantra. Two columns on a computer.
 - **Tasks** – title, priority, due date and notes. Tap the circle or **swipe right** to complete.
   Completed tasks fold into a *Done* section. Filter by **Today**, **Upcoming** or **All**.
+- **Habits** – daily habits and reminders (e.g. *Take vitamins · 8:00 AM*) with a weekly
+  check-off grid and streaks. Times turn into "Due" on Home, and you get a nudge if the app
+  is open at that moment.
 - **Goals** – title, target, deadline and progress. Add milestones and the progress bar
   updates itself as you tick them off (or use the ±10% buttons for goals without milestones).
-- **Week** – tasks completed this week (per day, compared with last week), goals on track
-  vs behind, and your current streak.
-- **Settings** – dark/light theme, JSON export/import for backups, erase all data.
+- **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
+  and your streak.
+- **Meal planner** – breakfast, lunch, dinner and snack for each day (Home → *Plan week*),
+  with "copy last week" for routines.
+- **Currently reading** – books with page progress, optional cover photo, "+10 pages", and a
+  count of books finished this year.
+- **Settings** – your name, dark/light theme, your own **mantras** (a new one each Monday),
+  banner and mood-board **photos**, Google Calendar, JSON export/import, erase all data.
 - **Google Calendar (optional)** – two-way sync of tasks with due dates, plus your other
   events for today on the Home screen. See [Google Calendar](#google-calendar) for setup.
+
+> Habit reminders can't pop up while the app is closed: a website can only do that with a
+> server, and Focus deliberately has none.
 
 ### How things are calculated
 

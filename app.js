@@ -19,7 +19,7 @@ let storageAvailable = true;
 
 function defaultState() {
   return {
-    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
+    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [] },
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner, snack } }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
@@ -149,6 +149,9 @@ function normalizeState(s) {
     out.settings.theme = s.settings.theme;
   }
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
+  if (s.settings && Array.isArray(s.settings.mantras)) {
+    out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
+  }
   if (Array.isArray(s.habits)) {
     out.habits = s.habits
       .filter(h => h && typeof h === 'object' && text(h.title, 100).trim())
@@ -704,6 +707,14 @@ function dayIndex() {
 }
 const pick = list => list[dayIndex() % list.length];
 
+/* Your own mantras (Settings) take turns, a new one each Monday.
+   With none written yet, the built-in affirmations are used. */
+function currentMantra() {
+  const list = state.settings.mantras.length ? state.settings.mantras : AFFIRMATIONS;
+  const weeks = Math.floor(daysBetween('2024-01-01', weekStart(todayStr())) / 7); // 2024-01-01 was a Monday
+  return list[((weeks % list.length) + list.length) % list.length];
+}
+
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -729,7 +740,7 @@ function renderHome() {
   const [quote, script] = pick(HERO_QUOTES);
   $('#hero-quote').textContent = quote;
   $('#hero-script').textContent = script;
-  $('#affirmation').textContent = pick(AFFIRMATIONS);
+  $('#affirmation').textContent = currentMantra();
 
   const { top, dueNow } = topThree();
   renderGreeting(dueNow);
@@ -1691,6 +1702,26 @@ inits.push(function initReading() {
       pendingCover = await compressImage(file, 320, 0.75);
       setCoverPreview(pendingCover);
     } catch (err) { toast(err.message); }
+  });
+});
+
+/* =========================================================
+   Mantras — your own list, rotated weekly (see currentMantra)
+   ========================================================= */
+function renderMantraSettings() {
+  const input = $('#mantras-input');
+  if (document.activeElement !== input) input.value = state.settings.mantras.join('\n');
+  $('#mantra-now').textContent = state.settings.mantras.length
+    ? `${plural(state.settings.mantras.length, 'mantra')} · this week: “${currentMantra()}”`
+    : 'Until you add your own, Focus uses a few built-in ones.';
+}
+settingsCards.push(renderMantraSettings);
+
+inits.push(function initMantras() {
+  $('#mantras-input').addEventListener('change', e => {
+    state.settings.mantras = e.target.value.split('\n').map(m => m.trim().slice(0, 200)).filter(Boolean).slice(0, 100);
+    commit();
+    toast(state.settings.mantras.length ? 'Mantras saved ♡' : 'Back to the built-in mantras');
   });
 });
 
