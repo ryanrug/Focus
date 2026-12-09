@@ -1073,11 +1073,9 @@ function renderSettings() {
   $('#theme-note').innerHTML = state.settings.theme
     ? `Set manually · <button class="link-btn inline-link" type="button" id="theme-auto">use device setting</button>`
     : 'Following your device';
-  const n = (state.tasks.length + state.goals.length);
   $('#storage-note').textContent = storageAvailable
     ? `Saved on this device only · ${plural(state.tasks.length, 'task')}, ${plural(state.goals.length, 'goal')}`
     : 'Storage is blocked in this browser — changes won’t be kept.';
-  $('#reset-btn').disabled = n === 0 && !Object.keys(state.activity).length;
   if (document.activeElement !== $('#name-input')) $('#name-input').value = state.settings.name;
   if (typeof renderCalendarSettings === 'function') renderCalendarSettings();
   for (const fn of settingsCards) fn();
@@ -1086,7 +1084,7 @@ function renderSettings() {
 views.settings = { title: 'Settings', render: renderSettings };
 
 function exportData() {
-  const payload = { app: 'focus', exportedAt: new Date().toISOString(), ...state };
+  const payload = { app: 'focus', exportedAt: new Date().toISOString(), ...state, photos };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1117,6 +1115,7 @@ async function importData(file) {
   const ok = confirm(`Replace your current data with this backup?\n\n${plural(next.tasks.length, 'task')} and ${plural(next.goals.length, 'goal')} will be imported. This can’t be undone.`);
   if (!ok) return;
   state = next;
+  if (parsed.photos) { photos = normalizePhotos(parsed.photos); savePhotos(); }
   applyTheme();
   commit();
   toast('Backup imported');
@@ -1150,6 +1149,8 @@ inits.push(function initSettings() {
     const theme = state.settings.theme;
     if (typeof disconnectCalendar === 'function') disconnectCalendar({ ask: false });
     state = defaultState();
+    photos = normalizePhotos(null);
+    savePhotos();
     state.settings.theme = theme;
     commit();
     toast('All data erased');
@@ -1396,6 +1397,141 @@ inits.push(function initMeals() {
   });
   // Opening the planner from Home always starts at this week.
   document.addEventListener('click', e => { if (e.target.closest('[data-goto="meals"]')) mealsWeek = null; }, true);
+});
+
+/* =========================================================
+   Photos — banner, mood board and book covers.
+   Shrunk to small JPEGs and kept in their own localStorage key
+   (browsers allow roughly 5 MB per site in total).
+   ========================================================= */
+const PHOTOS_KEY = 'focus.photos';
+const MOOD_MAX = 9;
+const DATA_IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+let photos = normalizePhotos(null);
+
+function normalizePhotos(p) {
+  const ok = v => typeof v === 'string' && v.length < 1500000 && DATA_IMG_RE.test(v);
+  const out = { banner: null, mood: [], covers: {} };
+  if (!p || typeof p !== 'object') return out;
+  if (ok(p.banner)) out.banner = p.banner;
+  if (Array.isArray(p.mood)) {
+    out.mood = p.mood.filter(m => m && ok(m.src)).slice(0, MOOD_MAX).map(m => ({ id: text(m.id, 64) || uid(), src: m.src }));
+  }
+  if (p.covers && typeof p.covers === 'object') {
+    for (const [id, src] of Object.entries(p.covers)) if (ok(src)) out.covers[text(id, 64)] = src;
+  }
+  return out;
+}
+
+function loadPhotos() {
+  const raw = readStorage(PHOTOS_KEY);
+  if (!raw) return;
+  try { photos = normalizePhotos(JSON.parse(raw)); } catch (err) { console.warn('Photos could not be read', err); }
+}
+
+/* Returns false (and keeps the old photos) when the browser is out of space. */
+function savePhotos() {
+  return writeStorage(PHOTOS_KEY, JSON.stringify(photos));
+}
+
+/* Change photos safely: if saving fails, undo and explain. */
+function updatePhotos(change, okMessage) {
+  const before = JSON.stringify(photos);
+  change(photos);
+  if (!savePhotos()) {
+    photos = JSON.parse(before);
+    toast('Not enough space on this device for that photo. Try removing a few.');
+    return false;
+  }
+  render();
+  if (okMessage) toast(okMessage);
+  return true;
+}
+
+function compressImage(file, maxSide, quality) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file couldn’t be opened as a photo.')); };
+    img.src = url;
+  });
+}
+
+const ICON_PLUS = svg('<path d="M12 5v14M5 12h14"/>');
+
+/* --- Home --- */
+function renderHomePhotos() {
+  const hero = $('.hero');
+  hero.classList.toggle('has-photo', Boolean(photos.banner));
+  hero.style.backgroundImage = photos.banner
+    ? `linear-gradient(rgba(40, 30, 22, .35), rgba(40, 30, 22, .5)), url("${photos.banner}")`
+    : '';
+  const tiles = photos.mood.map(m => `<img src="${m.src}" alt="" loading="lazy">`);
+  if (photos.mood.length < MOOD_MAX) {
+    tiles.push(`<label class="mood-tile" for="mood-input">${photos.mood.length ? ICON_PLUS : `<span>${ICON_PLUS}<br>Add photos</span>`}</label>`);
+  }
+  $('#mood-grid').innerHTML = tiles.join('');
+}
+homeCards.push(renderHomePhotos);
+
+/* --- Settings --- */
+function renderPhotoSettings() {
+  $('#banner-thumb').style.backgroundImage = photos.banner ? `url("${photos.banner}")` : '';
+  $('#banner-remove').hidden = !photos.banner;
+  $('#mood-manage').innerHTML = photos.mood.map(m => `
+    <div class="mood-item"><img src="${m.src}" alt="">
+      <button class="mood-remove" type="button" data-action="remove-mood" data-mid="${esc(m.id)}" aria-label="Remove photo">${ICON.x}</button>
+    </div>`).join('') || '<p class="subtle" style="grid-column:1/-1;margin:0">No photos yet.</p>';
+  const kb = Math.round((readStorage(PHOTOS_KEY) || '').length / 1024);
+  $('#photo-usage').textContent = `Photos use about ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'} of this device’s ~5 MB app storage. They’re included in backups.`;
+}
+settingsCards.push(renderPhotoSettings);
+
+actions['remove-mood'] = el => {
+  const id = el.dataset.mid;
+  updatePhotos(p => { p.mood = p.mood.filter(m => m.id !== id); }, 'Photo removed');
+};
+
+inits.push(function initPhotos() {
+  loadPhotos();
+  $('#banner-input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const src = await compressImage(file, 1400, 0.72);
+      updatePhotos(p => { p.banner = src; }, 'Banner updated ♡');
+    } catch (err) { toast(err.message); }
+  });
+  $('#banner-remove').addEventListener('click', () => updatePhotos(p => { p.banner = null; }, 'Banner removed'));
+  $('#mood-input').addEventListener('change', async e => {
+    const files = Array.from(e.target.files).slice(0, MOOD_MAX - photos.mood.length);
+    e.target.value = '';
+    if (!files.length) { if (photos.mood.length >= MOOD_MAX) toast('The mood board holds 9 photos. Remove one first.'); return; }
+    let added = 0;
+    for (const file of files) {
+      try {
+        const src = await compressImage(file, 700, 0.7);
+        if (!updatePhotos(p => { p.mood.push({ id: uid(), src }); })) break;
+        added++;
+      } catch (err) { toast(err.message); }
+    }
+    if (added) toast(`Added ${plural(added, 'photo')} ♡`);
+  });
+  // "Edit" on the mood board jumps to the Photos settings.
+  document.addEventListener('click', e => {
+    const link = e.target.closest('[data-scroll]');
+    if (link) setTimeout(() => { const el = document.getElementById(link.dataset.scroll); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
+  });
 });
 
 /* =========================================================

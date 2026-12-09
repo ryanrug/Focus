@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -85,6 +85,11 @@
             <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
             <ul class="mini-goals" id="home-goals"></ul>
           </div>
+            <div class="card" id="mood-card">
+              <div class="card-head"><h2>Mood board</h2><button class="link-btn" type="button" data-goto="settings" data-scroll="photos-card">Edit</button></div>
+              <div class="mood-grid" id="mood-grid"></div>
+              <p class="mood-caption">Focus on the good <span aria-hidden="true">♡</span></p>
+            </div>
             <div class="card affirmation">
               <h2>Today’s affirmation</h2>
               <p class="affirmation-text" id="affirmation"></p>
@@ -179,6 +184,26 @@
             <div class="subtle">Events already created stay in your calendar.</div>
             <button class="btn btn-danger" type="button" id="gcal-disconnect">Disconnect</button>
           </div>
+        </div>
+        <div class="card" id="photos-card">
+          <h2>Photos</h2>
+          <div class="row">
+            <div>
+              <div class="row-title">Banner photo</div>
+              <div class="subtle">Shown behind the daily quote on Home</div>
+            </div>
+            <div class="banner-thumb" id="banner-thumb" aria-hidden="true"></div>
+          </div>
+          <div class="btn-row">
+            <label class="btn" for="banner-input">Choose photo</label>
+            <button class="btn btn-ghost btn-danger" type="button" id="banner-remove">Remove</button>
+          </div>
+          <div class="row-title photos-sub">Mood board <span class="subtle">(up to 9)</span></div>
+          <div class="mood-grid" id="mood-manage"></div>
+          <div class="btn-row">
+            <label class="btn" for="mood-input">Add photos</label>
+          </div>
+          <p class="hint" id="photo-usage"></p>
         </div>
         <div class="card">
           <h2>Backup</h2>
@@ -352,8 +377,13 @@
     </form>
   </dialog>
 
+  <!-- File pickers live outside the views so they open on iPhone even when their screen is hidden -->
+  <input type="file" id="banner-input" accept="image/*" class="sr-only" tabindex="-1">
+  <input type="file" id="mood-input" accept="image/*" multiple class="sr-only" tabindex="-1">
+  <input type="file" id="cover-input" accept="image/*" class="sr-only" tabindex="-1">
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

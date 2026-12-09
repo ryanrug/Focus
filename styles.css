@@ -384,6 +384,30 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .meal-slot span { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .meal-slot .input { min-height: 44px; padding: 8px 10px; background: var(--surface); }
 
+/* ---------- Photos ---------- */
+.hero.has-photo { background-size: cover; background-position: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .35); }
+.hero.has-photo .hero-art { display: none; }
+.mood-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mood-grid img, .mood-tile {
+  display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px;
+}
+.mood-tile {
+  display: grid; place-items: center; border: 1.5px dashed var(--border); color: var(--muted);
+  background: var(--surface-2); cursor: pointer; font-size: .8125rem; font-weight: 600; text-align: center;
+}
+.mood-tile svg.i { width: 22px; height: 22px; }
+.mood-item { position: relative; }
+.mood-remove {
+  position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: rgba(30, 24, 20, .6); color: #fff;
+}
+.mood-remove svg.i { width: 16px; height: 16px; }
+.mood-caption { margin: 10px 0 0; text-align: center; font-family: var(--script); font-size: 1.25rem; color: var(--muted); }
+.mood-caption span { color: var(--rose); }
+.banner-thumb { width: 96px; height: 56px; flex: none; border-radius: 10px; background: linear-gradient(135deg, var(--hero-from), var(--hero-to)) center / cover; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.photos-sub { margin: 8px 0 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+
 /* ---------- Week ---------- */
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 .stat-grid .card { margin: 0; }
