@@ -22,6 +22,7 @@ function defaultState() {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner, snack } }
+    books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
   };
@@ -157,6 +158,24 @@ function normalizeState(s) {
         time: /^\d{2}:\d{2}$/.test(h.time) ? h.time : '',
         createdAt: timeOr(h.createdAt, Date.now()),
       }));
+  }
+  if (Array.isArray(s.books)) {
+    out.books = s.books
+      .filter(b => b && typeof b === 'object' && text(b.title, 200).trim())
+      .slice(0, 500)
+      .map(b => {
+        const pages = clamp(Math.round(Number(b.pages) || 0), 0, 100000);
+        return {
+          id: text(b.id, 64) || uid(),
+          title: text(b.title, 200).trim(),
+          author: text(b.author, 120).trim(),
+          pages,
+          page: clamp(Math.round(Number(b.page) || 0), 0, pages || 100000),
+          status: b.status === 'done' ? 'done' : 'reading',
+          startedAt: dateOrNull(b.startedAt) || todayStr(),
+          finishedAt: b.status === 'done' ? dateOrNull(b.finishedAt) || todayStr() : null,
+        };
+      });
   }
   if (s.meals && typeof s.meals === 'object') {
     for (const [day, m] of Object.entries(s.meals)) {
@@ -1427,6 +1446,12 @@ function loadPhotos() {
   const raw = readStorage(PHOTOS_KEY);
   if (!raw) return;
   try { photos = normalizePhotos(JSON.parse(raw)); } catch (err) { console.warn('Photos could not be read', err); }
+  // Tidy up covers of books that were deleted.
+  const ids = new Set(state.books.map(b => b.id));
+  if (Object.keys(photos.covers).some(id => !ids.has(id))) {
+    for (const id of Object.keys(photos.covers)) if (!ids.has(id)) delete photos.covers[id];
+    savePhotos();
+  }
 }
 
 /* Returns false (and keeps the old photos) when the browser is out of space. */
@@ -1531,6 +1556,141 @@ inits.push(function initPhotos() {
   document.addEventListener('click', e => {
     const link = e.target.closest('[data-scroll]');
     if (link) setTimeout(() => { const el = document.getElementById(link.dataset.scroll); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
+  });
+});
+
+/* =========================================================
+   Currently reading
+   ========================================================= */
+let pendingCover; // undefined = unchanged, null = remove, string = new photo
+
+function bookPct(b) {
+  return b.pages ? Math.round((Math.min(b.page, b.pages) / b.pages) * 100) : 0;
+}
+
+function coverHtml(b, src) {
+  return src
+    ? `<div class="book-cover" style="background-image:url('${src}')" aria-hidden="true"></div>`
+    : `<div class="book-cover" aria-hidden="true">${esc(b.title.slice(0, 40))}</div>`;
+}
+
+function renderHomeReading() {
+  const reading = state.books.filter(b => b.status === 'reading');
+  const year = todayStr().slice(0, 4);
+  const finished = state.books.filter(b => b.status === 'done' && (b.finishedAt || '').startsWith(year)).length;
+  let html = reading.map(b => {
+    const pct = bookPct(b);
+    const meta = b.pages ? `Page ${b.page} of ${b.pages} · ${pct}%` : `Page ${b.page}`;
+    return `<div class="book" data-id="${esc(b.id)}">
+      ${coverHtml(b, photos.covers[b.id])}
+      <div class="book-info">
+        <p class="book-title">${esc(b.title)}</p>
+        ${b.author ? `<p class="book-author">by ${esc(b.author)}</p>` : ''}
+        ${b.pages ? `<div class="progress" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ''}
+        <p class="book-meta">${esc(meta)}</p>
+        <div class="book-actions">
+          <button class="btn btn-sm" type="button" data-action="book-plus">+10 pages</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="edit-book">Update</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  if (!reading.length) html = `<ul class="task-list">${emptyRow('What are you reading?', 'Add a book to track your progress.')}</ul>`;
+  if (finished) html += `<p class="reading-done">${plural(finished, 'book')} finished in ${year} ♡</p>`;
+  $('#reading-list').innerHTML = html;
+}
+homeCards.push(renderHomeReading);
+
+const bookFor = el => state.books.find(b => b.id === el.closest('[data-id]').dataset.id);
+
+actions['add-book'] = () => openBookDialog();
+actions['edit-book'] = el => openBookDialog(bookFor(el).id);
+actions['book-plus'] = el => {
+  const b = bookFor(el);
+  if (!b) return;
+  b.page = b.pages ? Math.min(b.pages, b.page + 10) : b.page + 10;
+  commit();
+  if (b.pages && b.page >= b.pages) toast('Last page! Tap Update → Finished! when you’re done ♡');
+};
+
+function setCoverPreview(src) {
+  const el = $('#book-cover-preview');
+  el.style.backgroundImage = src ? `url('${src}')` : '';
+  el.textContent = src ? '' : ($('#book-title').value.trim() || 'Cover').slice(0, 40);
+  $('#book-cover-remove').hidden = !src;
+}
+
+function openBookDialog(id) {
+  const b = id ? state.books.find(x => x.id === id) : null;
+  const form = $('#book-form');
+  form.reset();
+  form.dataset.id = b ? b.id : '';
+  pendingCover = undefined;
+  $('#book-dialog-title').textContent = b ? 'Update book' : 'New book';
+  $('#book-title').value = b ? b.title : '';
+  $('#book-author').value = b ? b.author : '';
+  $('#book-page').value = b ? b.page : 0;
+  $('#book-pages').value = b && b.pages ? b.pages : '';
+  $('#book-delete').hidden = !b;
+  $('#book-finish').hidden = !b;
+  setCoverPreview(b ? photos.covers[b.id] : null);
+  openDialog($('#book-dialog'));
+  if (!b) setTimeout(() => $('#book-title').focus(), 60);
+}
+
+function readBookForm() {
+  const pages = clamp(Math.round(Number($('#book-pages').value) || 0), 0, 100000);
+  return {
+    title: $('#book-title').value.trim().slice(0, 200),
+    author: $('#book-author').value.trim().slice(0, 120),
+    pages,
+    page: clamp(Math.round(Number($('#book-page').value) || 0), 0, pages || 100000),
+  };
+}
+
+function saveBook(extra = {}) {
+  const form = $('#book-form');
+  const data = readBookForm();
+  if (!data.title) { $('#book-title').focus(); return null; }
+  let book = form.dataset.id && state.books.find(x => x.id === form.dataset.id);
+  if (book) Object.assign(book, data, extra);
+  else { book = { id: uid(), ...data, status: 'reading', startedAt: todayStr(), finishedAt: null, ...extra }; state.books.push(book); }
+  if (pendingCover !== undefined) {
+    updatePhotos(p => { if (pendingCover) p.covers[book.id] = pendingCover; else delete p.covers[book.id]; });
+  }
+  closeDialog($('#book-dialog'));
+  commit();
+  return book;
+}
+
+inits.push(function initReading() {
+  $('#book-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const isNew = !$('#book-form').dataset.id;
+    if (saveBook()) toast(isNew ? 'Happy reading ♡' : 'Book updated');
+  });
+  $('#book-finish').addEventListener('click', () => {
+    const pages = Number($('#book-pages').value) || 0;
+    if (saveBook({ status: 'done', finishedAt: todayStr(), ...(pages ? { page: pages } : {}) })) toast('Another one finished! 📚');
+  });
+  $('#book-delete').addEventListener('click', () => {
+    const index = state.books.findIndex(x => x.id === $('#book-form').dataset.id);
+    closeDialog($('#book-dialog'));
+    if (index < 0) return;
+    const [removed] = state.books.splice(index, 1);
+    commit();
+    toast('Book removed', { label: 'Undo', run: () => { state.books.splice(index, 0, removed); commit(); } });
+  });
+  $('#book-title').addEventListener('input', () => { if (!pendingCover && !photos.covers[$('#book-form').dataset.id]) setCoverPreview(null); });
+  $('#book-cover-remove').addEventListener('click', () => { pendingCover = null; setCoverPreview(null); });
+  $('#cover-input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      pendingCover = await compressImage(file, 320, 0.75);
+      setCoverPreview(pendingCover);
+    } catch (err) { toast(err.message); }
   });
 });
 

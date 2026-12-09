@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -85,6 +85,10 @@
             <div class="card-head"><h2>Goals</h2><button class="link-btn" type="button" data-goto="goals">See all</button></div>
             <ul class="mini-goals" id="home-goals"></ul>
           </div>
+            <div class="card" id="reading-card">
+              <div class="card-head"><h2>Currently reading</h2><button class="link-btn" type="button" data-action="add-book">Add book</button></div>
+              <div id="reading-list"></div>
+            </div>
             <div class="card" id="mood-card">
               <div class="card-head"><h2>Mood board</h2><button class="link-btn" type="button" data-goto="settings" data-scroll="photos-card">Edit</button></div>
               <div class="mood-grid" id="mood-grid"></div>
@@ -341,6 +345,46 @@
     </form>
   </dialog>
 
+  <!-- Book editor -->
+  <dialog id="book-dialog" class="sheet" aria-labelledby="book-dialog-title">
+    <form id="book-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="book-dialog-title">New book</h2>
+      <label class="field">
+        <span>Title</span>
+        <input id="book-title" class="input" type="text" required maxlength="200" placeholder="e.g. Atomic Habits">
+      </label>
+      <label class="field">
+        <span>Author <span class="subtle">(optional)</span></span>
+        <input id="book-author" class="input" type="text" maxlength="120">
+      </label>
+      <div class="two-col">
+        <label class="field">
+          <span>I’m on page</span>
+          <input id="book-page" class="input" type="number" inputmode="numeric" min="0" step="1" value="0">
+        </label>
+        <label class="field">
+          <span>Total pages</span>
+          <input id="book-pages" class="input" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 320">
+        </label>
+      </div>
+      <div class="field">
+        <span class="field-label">Cover <span class="subtle">(optional)</span></span>
+        <div class="cover-pick">
+          <div class="book-cover" id="book-cover-preview" aria-hidden="true"></div>
+          <label class="btn" for="cover-input">Choose photo</label>
+          <button class="btn btn-ghost btn-danger" type="button" id="book-cover-remove">Remove</button>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="book-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="book-finish">Finished!</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Goal editor -->
   <dialog id="goal-dialog" class="sheet" aria-labelledby="goal-dialog-title">
     <form id="goal-form" autocomplete="off">
@@ -384,6 +428,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
