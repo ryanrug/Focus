@@ -2163,12 +2163,12 @@ function syncIfStale() {
   if (calSetUp() && Date.now() - state.calendar.lastSync > 2 * 60 * 1000) syncCalendar();
 }
 
-/* ---------- Home: today's calendar ---------- */
+/* ---------- Home: schedule — today, tomorrow and the week at a glance ---------- */
 function eventsOn(day) {
   return state.calendar.events.filter(e => {
     if (e.allDay) return e.start <= day && (e.end ? e.end > day : e.start === day);
     return toDateStr(new Date(e.start)) === day;
-  });
+  }).sort((a, b) => (b.allDay - a.allDay) || String(a.start).localeCompare(String(b.start)));
 }
 const timeOf = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -2180,25 +2180,35 @@ function timeAgo(ms) {
   return hours < 24 ? `${hours} h ago` : formatDate(toDateStr(new Date(ms)));
 }
 
-function eventRow(e, showDay) {
-  const when = e.allDay ? 'All day' : timeOf(e.start);
-  const day = showDay ? `${esc(relDay(e.allDay ? e.start : toDateStr(new Date(e.start))))} · ` : '';
-  return `<li><div class="event"><span class="event-time">${day}${esc(when)}</span><span class="event-title">${esc(e.title)}</span></div></li>`;
+/* Calendar events plus open tasks due that day. */
+function agendaFor(day) {
+  const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
+  const tasks = sortTasks(state.tasks.filter(t => !t.done && t.due === day))
+    .map(t => ({ when: 'To-do', title: t.title, kind: 'task' }));
+  return [...events, ...tasks];
 }
 
+const agendaRow = item => `<li><div class="event ${item.kind}"><span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}</span></div></li>`;
+
 function renderHomeCalendar() {
-  const card = $('#cal-card');
-  card.hidden = !calSetUp();
-  if (card.hidden) return;
   const today = todayStr();
-  const todays = eventsOn(today);
-  let html = todays.map(e => eventRow(e, false)).join('');
-  if (!todays.length) {
-    const next = state.calendar.events.find(e => (e.allDay ? e.start : toDateStr(new Date(e.start))) > today);
-    html = `<li class="subtle event-empty">Nothing else scheduled today.</li>${next ? eventRow(next, true) : ''}`;
-  }
-  $('#cal-events').innerHTML = html;
-  $('#cal-card-note').textContent = calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Updated ${timeAgo(state.calendar.lastSync)}` : '';
+  const connected = calSetUp();
+  $('#schedule-days').innerHTML = [[today, 'Today'], [addDays(today, 1), 'Tomorrow']].map(([day, label]) => {
+    const items = agendaFor(day);
+    return `<h3 class="sched-day">${label}<small>${esc(formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</small></h3>
+      <ul class="events">${items.length ? items.map(agendaRow).join('') : `<li class="subtle event-empty">Nothing scheduled.</li>`}</ul>`;
+  }).join('');
+  $('#week-glance').innerHTML = Array.from({ length: 7 }, (_, i) => addDays(today, i)).map(day => {
+    const items = agendaFor(day);
+    const d = parseDate(day);
+    const date = `<span class="glance-date"><b>${esc(d.toLocaleDateString([], { weekday: 'short' }))}</b><span>${d.getDate()}</span></span>`;
+    if (!items.length) return `<li class="glance-day free${day === today ? ' today' : ''}"><div class="glance-sum">${date}<span class="glance-titles">Free</span></div></li>`;
+    return `<li class="glance-day${day === today ? ' today' : ''}"><details><summary class="glance-sum">${date}
+        <span class="glance-titles">${items.map(it => esc(it.title)).join(' · ')}</span><span class="count">${items.length}</span></summary>
+      <ul class="events">${items.map(agendaRow).join('')}</ul></details></li>`;
+  }).join('');
+  $('#schedule-connect').hidden = connected;
+  $('#cal-card-note').textContent = !connected ? '' : calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Updated ${timeAgo(state.calendar.lastSync)}` : '';
 }
 
 /* ---------- Settings ---------- */

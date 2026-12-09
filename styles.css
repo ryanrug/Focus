@@ -554,6 +554,28 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .event-time { flex: none; min-width: 72px; font-size: .875rem; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
 .event-title { overflow-wrap: anywhere; }
 .event-empty { padding: 6px 0 4px; }
+.event.task .event-time { color: var(--muted); font-weight: 500; }
+.sched-day {
+  display: flex; align-items: baseline; gap: 8px; margin: 14px 0 2px;
+  font-family: var(--serif); font-size: 1.125rem; font-weight: 500;
+}
+#schedule-days .sched-day:first-child { margin-top: 0; }
+.sched-day small { font-family: var(--sans); font-size: .8125rem; color: var(--muted); }
+.week-glance { list-style: none; margin: 4px 0 0; padding: 0; }
+.glance-day { border-top: 1px solid var(--border); }
+.glance-sum { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; cursor: pointer; list-style: none; }
+.glance-sum::-webkit-details-marker { display: none; }
+.glance-day.free .glance-sum { cursor: default; }
+.glance-date { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.glance-date b { font-size: .6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.glance-date span { font-family: var(--serif); font-size: 1.25rem; }
+.glance-day.today .glance-date b, .glance-day.today .glance-date span { color: var(--accent); }
+.glance-titles { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .9375rem; }
+.glance-day.free .glance-titles { color: var(--muted); font-style: italic; }
+.glance-sum .count { flex: none; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: var(--surface-2); font-size: .75rem; font-weight: 600; display: grid; place-items: center; }
+.glance-day details[open] .glance-titles { visibility: hidden; }
+.glance-day details .events { margin: 0 0 8px 56px; }
+#schedule-connect { margin: 10px 0 0; }
 .btn-block { width: 100%; margin-top: 8px; }
 .card-intro { margin: -4px 0 12px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8125rem; overflow-wrap: anywhere; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
