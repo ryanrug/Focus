@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -67,6 +67,10 @@
             <ul class="task-list" id="top3"></ul>
             <button class="link-btn" id="top3-more" type="button" data-goto="tasks" data-filter="today" hidden></button>
           </div>
+            <div class="card" id="habits-card">
+              <div class="card-head"><h2>Daily habits</h2><button class="link-btn" type="button" data-goto="habits" id="habits-card-link">Edit</button></div>
+              <ul class="habit-today" id="habits-today"></ul>
+            </div>
           </div>
           <div class="home-side">
           <div class="card" id="cal-card" hidden>
@@ -100,6 +104,12 @@
           <summary>Done <span class="count" id="done-count"></span></summary>
           <ul class="task-list" id="done-list"></ul>
         </details>
+      </section>
+
+      <!-- HABITS -->
+      <section class="view" data-view="habits" hidden>
+        <p class="eyebrow" id="habits-week"></p>
+        <div id="habit-list"></div>
       </section>
 
       <!-- GOALS -->
@@ -208,6 +218,10 @@
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5 2.5-2.5"/></svg>
         <span>Tasks</span>
       </button>
+      <button class="tab" type="button" data-goto="habits">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+        <span>Habits</span>
+      </button>
       <button class="tab" type="button" data-goto="goals">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
         <span>Goals</span>
@@ -259,6 +273,34 @@
     </form>
   </dialog>
 
+  <!-- Habit editor -->
+  <dialog id="habit-dialog" class="sheet" aria-labelledby="habit-dialog-title">
+    <form id="habit-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="habit-dialog-title">New habit</h2>
+      <label class="field">
+        <span>Habit or reminder</span>
+        <input id="habit-title" class="input" type="text" required maxlength="100" placeholder="e.g. Take vitamins" enterkeyhint="done">
+      </label>
+      <div class="field">
+        <label for="habit-time">Time <span class="subtle">(optional)</span></label>
+        <input id="habit-time" class="input" type="time">
+        <div class="chips">
+          <button type="button" class="chip" data-habit-time="08:00">Morning</button>
+          <button type="button" class="chip" data-habit-time="13:00">Midday</button>
+          <button type="button" class="chip" data-habit-time="21:00">Evening</button>
+          <button type="button" class="chip" data-habit-time="">Any time</button>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="habit-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Goal editor -->
   <dialog id="goal-dialog" class="sheet" aria-labelledby="goal-dialog-title">
     <form id="goal-form" autocomplete="off">
@@ -297,6 +339,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

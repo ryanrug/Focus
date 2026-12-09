@@ -20,6 +20,7 @@ let storageAvailable = true;
 function defaultState() {
   return {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
+    habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
   };
@@ -146,6 +147,24 @@ function normalizeState(s) {
     out.settings.theme = s.settings.theme;
   }
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
+  if (Array.isArray(s.habits)) {
+    out.habits = s.habits
+      .filter(h => h && typeof h === 'object' && text(h.title, 100).trim())
+      .map(h => ({
+        id: text(h.id, 64) || uid(),
+        title: text(h.title, 100).trim(),
+        time: /^\d{2}:\d{2}$/.test(h.time) ? h.time : '',
+        createdAt: timeOr(h.createdAt, Date.now()),
+      }));
+  }
+  if (s.habitLog && typeof s.habitLog === 'object') {
+    for (const [day, ids] of Object.entries(s.habitLog)) {
+      if (DATE_RE.test(day) && Array.isArray(ids)) {
+        const clean = ids.filter(id => typeof id === 'string').slice(0, 100);
+        if (clean.length) out.habitLog[day] = clean;
+      }
+    }
+  }
   const c = s.calendar;
   if (c && typeof c === 'object') {
     out.calendar.lastSync = timeOr(c.lastSync, 0);
@@ -222,6 +241,8 @@ let state = defaultState();
 const views = {};   // name -> { title, render(), fab?: { label, run() } }
 const actions = {}; // data-action name -> handler(element, event)
 const inits = [];   // setup functions run once at boot
+const homeCards = [];     // extra render functions for Home cards
+const settingsCards = []; // extra render functions for Settings cards
 let currentView = 'home';
 let lastSwipeAt = 0;
 
@@ -698,6 +719,7 @@ function renderHome() {
 
   if (typeof renderHomeGoals === 'function') renderHomeGoals();
   if (typeof renderHomeCalendar === 'function') renderHomeCalendar();
+  for (const fn of homeCards) fn();
 }
 
 views.home = {
@@ -1016,6 +1038,7 @@ function renderWeek() {
       <div class="card-head"><h2>Tasks done per day</h2><span class="subtle">${plural(openThisWeek, 'task')} left this week</span></div>
       <div class="bars">${bars}</div>
     </div>
+    ${typeof weekHabitsCard === 'function' ? weekHabitsCard(days, today) : ''}
     <div class="card">
       <div class="card-head"><h2>Goals</h2>${completedGoals ? `<span class="subtle">${completedGoals} complete</span>` : ''}</div>
       ${active.length ? `
@@ -1045,6 +1068,7 @@ function renderSettings() {
   $('#reset-btn').disabled = n === 0 && !Object.keys(state.activity).length;
   if (document.activeElement !== $('#name-input')) $('#name-input').value = state.settings.name;
   if (typeof renderCalendarSettings === 'function') renderCalendarSettings();
+  for (const fn of settingsCards) fn();
 }
 
 views.settings = { title: 'Settings', render: renderSettings };
@@ -1118,6 +1142,183 @@ inits.push(function initSettings() {
     commit();
     toast('All data erased');
   });
+});
+
+/* =========================================================
+   Habits — daily check-offs and reminders (e.g. vitamins)
+   ========================================================= */
+const isHabitDone = (id, day) => (state.habitLog[day] || []).includes(id);
+
+function setHabitDone(id, day, done) {
+  const list = (state.habitLog[day] || []).filter(x => x !== id);
+  if (done) list.push(id);
+  if (list.length) state.habitLog[day] = list;
+  else delete state.habitLog[day];
+  commit();
+}
+
+function habitStreak(id) {
+  let day = todayStr();
+  if (!isHabitDone(id, day)) day = addDays(day, -1);
+  let n = 0;
+  while (isHabitDone(id, day)) { n++; day = addDays(day, -1); }
+  return n;
+}
+
+function formatTime(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+const nowHHMM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+/* Timed habits first (earliest first), then "any time" ones. */
+function sortedHabits() {
+  return state.habits.slice().sort((a, b) =>
+    (a.time || '99:99').localeCompare(b.time || '99:99') || a.createdAt - b.createdAt);
+}
+
+/* --- Home card --- */
+function renderHomeHabits() {
+  const today = todayStr();
+  const habits = sortedHabits();
+  const done = habits.filter(h => isHabitDone(h.id, today)).length;
+  $('#habits-card-link').textContent = habits.length ? `${done} of ${habits.length} · Edit` : 'Add';
+  if (!habits.length) {
+    $('#habits-today').innerHTML = `<li class="empty"><strong>No habits yet</strong>Add daily habits and reminders, like taking vitamins or a morning walk.</li>`;
+    return;
+  }
+  const now = nowHHMM();
+  $('#habits-today').innerHTML = habits.map(h => {
+    const isDone = isHabitDone(h.id, today);
+    const due = !isDone && h.time && h.time <= now;
+    return `<li><button class="habit-row${isDone ? ' done' : ''}" type="button" data-action="toggle-habit" data-hid="${esc(h.id)}" data-day="${today}" aria-pressed="${isDone}">
+      <span class="tick">${ICON.check}</span>
+      <span class="habit-name">${esc(h.title)}</span>
+      ${h.time ? `<span class="habit-time${due ? ' due' : ''}">${due ? 'Due · ' : ''}${esc(formatTime(h.time))}</span>` : ''}
+    </button></li>`;
+  }).join('');
+}
+homeCards.push(renderHomeHabits);
+
+/* --- Habits tab: this week's grid for each habit --- */
+function renderHabits() {
+  const today = todayStr();
+  const start = weekStart(today);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  $('#habits-week').textContent = `Week of ${formatDate(start, { day: 'numeric', month: 'long' })} · tap a day to check it off`;
+  const habits = sortedHabits();
+  if (!habits.length) {
+    $('#habit-list').innerHTML = `<div class="card"><ul class="task-list">${emptyRow('Build your daily rhythm', 'Tap + to add a habit or reminder — vitamins, water, stretching, early sleep…')}</ul></div>`;
+    return;
+  }
+  $('#habit-list').innerHTML = habits.map(h => {
+    const count = days.filter(d => isHabitDone(h.id, d)).length;
+    const streak = habitStreak(h.id);
+    const meta = [h.time ? formatTime(h.time) : 'Any time'];
+    if (streak > 1) meta.push(`${streak}-day streak`);
+    const dots = days.map(d => {
+      const isDone = isHabitDone(h.id, d);
+      const label = `${formatDate(d, { weekday: 'long' })}: ${isDone ? 'done' : 'not done'}`;
+      return `<button class="day-dot${isDone ? ' done' : ''}${d === today ? ' today' : ''}" type="button"
+        data-action="toggle-habit" data-hid="${esc(h.id)}" data-day="${d}" aria-pressed="${isDone}" aria-label="${esc(label)}" ${d > today ? 'disabled' : ''}>
+        <span class="tick">${ICON.check}</span>${esc(formatDate(d, { weekday: 'narrow' }))}</button>`;
+    }).join('');
+    return `<article class="card habit" data-id="${esc(h.id)}">
+      <div class="habit-head">
+        <div><h3 class="habit-title">${esc(h.title)}</h3><p class="subtle" style="margin:2px 0 0">${esc(meta.join(' · '))}</p></div>
+        <button class="icon-btn" type="button" data-action="edit-habit" aria-label="Edit ${esc(h.title)}">${ICON.edit}</button>
+      </div>
+      <div class="habit-week">${dots}</div>
+      <div class="habit-foot"><div class="progress" aria-hidden="true"><span style="width:${Math.round((count / 7) * 100)}%"></span></div><span>${count} of 7 days</span></div>
+    </article>`;
+  }).join('');
+}
+
+/* Summary for the Week tab. */
+function weekHabitsCard(days, today) {
+  if (!state.habits.length) return '';
+  const elapsed = days.filter(d => d <= today);
+  const rows = sortedHabits().map(h => {
+    const n = elapsed.filter(d => isHabitDone(h.id, d)).length;
+    return `<li><span>${esc(h.title)}</span><span>${n} of ${elapsed.length} days</span></li>`;
+  }).join('');
+  const total = state.habits.length * elapsed.length;
+  const done = state.habits.reduce((sum, h) => sum + elapsed.filter(d => isHabitDone(h.id, d)).length, 0);
+  return `<div class="card">
+      <div class="card-head"><h2>Habits</h2><span class="subtle">${total ? Math.round((done / total) * 100) : 0}% so far</span></div>
+      <ul class="behind-list">${rows}</ul>
+    </div>`;
+}
+
+views.habits = {
+  title: 'Habits',
+  render: renderHabits,
+  fab: { label: 'Add habit', run: () => openHabitDialog() },
+};
+
+actions['toggle-habit'] = el => {
+  const { hid, day } = el.dataset;
+  if (!state.habits.some(h => h.id === hid) || !DATE_RE.test(day) || day > todayStr()) return;
+  setHabitDone(hid, day, !isHabitDone(hid, day));
+};
+actions['edit-habit'] = el => openHabitDialog(el.closest('[data-id]').dataset.id);
+
+/* --- Habit editor --- */
+function openHabitDialog(id) {
+  const h = id ? state.habits.find(x => x.id === id) : null;
+  const form = $('#habit-form');
+  form.reset();
+  form.dataset.id = h ? h.id : '';
+  $('#habit-dialog-title').textContent = h ? 'Edit habit' : 'New habit';
+  $('#habit-title').value = h ? h.title : '';
+  $('#habit-time').value = h ? h.time : '';
+  $('#habit-delete').hidden = !h;
+  openDialog($('#habit-dialog'));
+  if (!h) setTimeout(() => $('#habit-title').focus(), 60);
+}
+
+inits.push(function initHabits() {
+  const form = $('#habit-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#habit-title').value.trim().slice(0, 100);
+    if (!title) { $('#habit-title').focus(); return; }
+    const time = /^\d{2}:\d{2}$/.test($('#habit-time').value) ? $('#habit-time').value : '';
+    const existing = form.dataset.id && state.habits.find(x => x.id === form.dataset.id);
+    if (existing) Object.assign(existing, { title, time });
+    else state.habits.push({ id: uid(), title, time, createdAt: Date.now() });
+    closeDialog($('#habit-dialog'));
+    commit();
+    toast(existing ? 'Habit updated' : 'Habit added');
+  });
+  $('#habit-delete').addEventListener('click', () => {
+    const index = state.habits.findIndex(x => x.id === form.dataset.id);
+    closeDialog($('#habit-dialog'));
+    if (index < 0) return;
+    const [removed] = state.habits.splice(index, 1);
+    commit();
+    toast('Habit deleted', { label: 'Undo', run: () => { state.habits.splice(index, 0, removed); commit(); } });
+  });
+  $('#habit-form .chips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-habit-time]');
+    if (chip) $('#habit-time').value = chip.dataset.habitTime;
+  });
+
+  // While the app is open, nudge when a habit's time comes round (phones can't be
+  // woken by a website without a server, so this only works with the app open).
+  const nudged = new Set();
+  setInterval(() => {
+    const today = todayStr();
+    const now = nowHHMM();
+    for (const h of state.habits) {
+      const key = today + h.id;
+      if (!h.time || h.time !== now || nudged.has(key) || isHabitDone(h.id, today)) continue;
+      nudged.add(key);
+      toast(`Time for: ${h.title} ♡`, { label: 'Done', run: () => setHabitDone(h.id, today, true) });
+    }
+    if (currentView === 'home') renderHomeHabits(); // refresh "Due" labels
+  }, 30000);
 });
 
 /* =========================================================
