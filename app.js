@@ -2109,6 +2109,7 @@ const RECIPE_PICKS = [
   { meal: 'Dinner', site: 'Love and Lemons', title: 'Curry Lentil Soup', link: 'https://www.loveandlemons.com/curry-lentil-soup/', note: 'One-pot, vegan, about 30 minutes · freezes well' },
   { meal: 'Dinner', site: 'Love and Lemons', title: 'Crispy Tofu Bowls', link: 'https://www.loveandlemons.com/tofu-bowl/', note: 'Brown rice, crispy tofu, roasted broccoli and carrot ginger dressing' },
   { meal: 'Dinner', site: 'Half Baked Harvest', title: 'Sheet Pan Chipotle Salmon with Cilantro Lime Sauce', link: 'https://www.halfbakedharvest.com/chipotle-salmon/', note: 'Salmon and veggies on one pan, over quinoa · good for meal prep' },
+  { meal: 'Dinner', site: 'The Wholesome Dish', title: 'The Best Classic Chicken Pot Pie', link: 'https://www.thewholesomedish.com/the-best-classic-chicken-pot-pie/', note: 'Comfort food · rated 4.99/5 by about 500 cooks' },
   { meal: 'Dinner', site: 'Half Baked Harvest', title: 'Sheet Pan Salmon with Citrus Avocado Salsa', link: 'https://www.halfbakedharvest.com/sheet-pan-salmon/', note: 'Citrus-herb salmon with baby potatoes and arugula · about 494 calories' },
 ];
 
@@ -2124,7 +2125,7 @@ function picksHtml() {
       </div></li>`;
   };
   return ['Lunch', 'Dinner'].map(meal => `<div class="card"><h2>${meal}</h2><ul class="pick-list">${RECIPE_PICKS.filter(p => p.meal === meal).map(row).join('')}</ul></div>`).join('')
-    + `<p class="hint">Healthy picks from What’s Gaby Cooking, Love and Lemons and Half Baked Harvest. ♡ Save brings in the full recipe and photo (uses your Google script).</p>`;
+    + `<p class="hint">Hand-picked recipes, mostly healthy. ♡ Save brings in the full recipe and photo (uses your Google script).</p>`;
 }
 
 /* --- Your own recipe --- */
