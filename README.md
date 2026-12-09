@@ -193,3 +193,7 @@ CLAUDE.md      Project preferences for AI-assisted edits
 The service worker caches the app files. When you change any of them, bump `VERSION`
 in `sw.js` and the `?v=` numbers on `styles.css` and `app.js` in `index.html`.
 Installed copies then pick up the update the next time they're opened online.
+
+## Money
+
+Under **More → Money**: add each credit card's balance, APR, minimum payment and due day, then the total you can pay each month. Focus picks a strategy (Avalanche = highest APR first, Snowball = smallest balance first), shows how much to pay on each card this month, your debt-free date, total interest, and what paying a bit more would save. Log payments to track progress. Due days appear on the Home schedule. Everything stays on the device.

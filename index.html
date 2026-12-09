@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=28">
+  <link rel="stylesheet" href="styles.css?v=29">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -75,6 +75,12 @@
             <div class="card" id="home-groceries-card" hidden>
               <div class="card-head"><h2>Grocery list</h2><button class="link-btn" type="button" data-goto="groceries">Open list</button></div>
               <p class="home-groceries"><strong id="home-groceries-count"></strong> <span id="home-groceries"></span></p>
+            </div>
+            <div class="card" id="home-debt-card" hidden>
+              <div class="card-head"><h2>Debt payoff</h2><button class="link-btn" type="button" data-goto="money">Open</button></div>
+              <p class="home-debt"><strong id="home-debt-total"></strong></p>
+              <div class="progress" aria-hidden="true"><span id="home-debt-progress"></span></div>
+              <p class="subtle" id="home-debt-note" style="margin:8px 0 0"></p>
             </div>
             <div class="card" id="schedule-card">
               <div class="card-head"><h2>Schedule</h2><span class="subtle" id="cal-card-note"></span></div>
@@ -161,9 +167,60 @@
         </details>
       </section>
 
+      <!-- MONEY (from More) -->
+      <section class="view" data-view="money" hidden>
+        <div class="card" id="money-empty">
+          <h2>Pay off your credit cards</h2>
+          <p>Add each card’s balance, interest rate (APR) and minimum payment, then how much you can put toward them each month. Focus works out how much to pay on each card and when you’ll be debt-free.</p>
+          <button type="button" class="btn btn-primary" data-action="add-debt">+ Add a credit card</button>
+          <p class="hint">Your numbers stay on this phone — nothing is sent anywhere.</p>
+        </div>
+        <div id="money-main" hidden>
+          <div class="card debt-summary">
+            <span class="debt-label">Credit card debt</span>
+            <span class="debt-total" id="debt-total"></span>
+            <div class="progress" aria-hidden="true"><span id="debt-progress"></span></div>
+            <span class="subtle" id="debt-paid"></span>
+            <p class="debt-free" id="debt-free"></p>
+          </div>
+          <div class="card">
+            <h2>Your monthly plan</h2>
+            <label class="field">
+              <span>Total to pay toward cards each month</span>
+              <div class="money-input"><span aria-hidden="true">$</span><input id="debt-monthly" class="input" type="text" inputmode="decimal" maxlength="12" aria-label="Total monthly payment toward credit cards"></div>
+            </label>
+            <p class="hint" id="debt-monthly-note"></p>
+            <div class="segmented" id="debt-strategy" role="group" aria-label="Payoff strategy">
+              <button type="button" data-strategy="avalanche">Avalanche</button>
+              <button type="button" data-strategy="snowball">Snowball</button>
+            </div>
+            <p class="hint" id="debt-strategy-note" style="margin-top:-4px"></p>
+            <p class="hint" id="debt-compare"></p>
+          </div>
+          <div class="card" id="debt-plan-card">
+            <h2>Pay this month</h2>
+            <ul class="debt-plan" id="debt-plan"></ul>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Your cards</h2><button class="link-btn" type="button" data-action="add-debt">+ Add card</button></div>
+            <ul class="debt-list" id="debt-list"></ul>
+          </div>
+          <div class="card" id="debt-whatif-card">
+            <h2>What if you paid more?</h2>
+            <ul class="behind-list" id="debt-whatif"></ul>
+          </div>
+          <div class="card" id="debt-history-card">
+            <h2>Recent payments</h2>
+            <ul class="behind-list" id="debt-history"></ul>
+          </div>
+          <p class="hint">Estimates assume no new charges and a steady APR. Your numbers stay on this phone.</p>
+        </div>
+      </section>
+
       <!-- MORE -->
       <section class="view" data-view="more" hidden>
         <div class="card more-list">
+          <button type="button" class="more-item" data-goto="money"><span aria-hidden="true">💳</span><span>Money</span><small id="more-money-note"></small></button>
           <button type="button" class="more-item" data-goto="birthdays"><span aria-hidden="true">🎂</span><span>Birthdays</span><small id="more-birthdays-note"></small></button>
           <button type="button" class="more-item" data-goto="week"><span aria-hidden="true">📊</span><span>This week</span><small>Your weekly overview</small></button>
           <button type="button" class="more-item" data-goto="groceries"><span aria-hidden="true">🛒</span><span>Grocery list</span><small id="more-groceries-note"></small></button>
@@ -518,6 +575,44 @@
     </form>
   </dialog>
 
+  <!-- Credit card -->
+  <dialog id="debt-dialog" class="sheet" aria-labelledby="debt-dialog-title">
+    <form id="debt-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="debt-dialog-title">Add a credit card</h2>
+      <label class="field"><span>Card name</span><input id="debt-name" class="input" type="text" required maxlength="40" placeholder="e.g. Chase Freedom, Target card"></label>
+      <label class="field"><span>Current balance</span><div class="money-input"><span aria-hidden="true">$</span><input id="debt-balance" class="input" type="text" inputmode="decimal" required maxlength="14" placeholder="2450.00"></div></label>
+      <div class="debt-fields">
+        <label class="field"><span>APR %</span><input id="debt-apr" class="input" type="text" inputmode="decimal" maxlength="6" placeholder="24.99"></label>
+        <label class="field"><span>Minimum</span><div class="money-input"><span aria-hidden="true">$</span><input id="debt-min" class="input" type="text" inputmode="decimal" maxlength="10" placeholder="35"></div></label>
+        <label class="field"><span>Due day</span><input id="debt-due" class="input" type="number" inputmode="numeric" min="1" max="31" placeholder="15"></label>
+      </div>
+      <p class="hint" style="margin:-6px 0 0">All three are on your statement. The due day adds a reminder to your schedule.</p>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="debt-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Debt payment -->
+  <dialog id="payment-dialog" class="sheet" aria-labelledby="payment-dialog-title">
+    <form id="payment-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="payment-dialog-title">Log a payment</h2>
+      <p class="hint" id="payment-note" style="margin:-8px 0 0"></p>
+      <label class="field"><span>Amount paid</span><div class="money-input"><span aria-hidden="true">$</span><input id="payment-amount" class="input" type="text" inputmode="decimal" required maxlength="12"></div></label>
+      <label class="field"><span>Date</span><input id="payment-date" class="input" type="date" required></label>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Log payment</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Toddler idea -->
   <dialog id="kid-idea-dialog" class="sheet" aria-labelledby="kid-idea-dialog-title">
     <form id="kid-idea-form" autocomplete="off">
@@ -703,6 +798,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=28"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>

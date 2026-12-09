@@ -21,10 +21,12 @@ const GROCERY_SECTIONS = ['Produce', 'Meat & seafood', 'Dairy & eggs', 'Bakery',
 
 function defaultState() {
   return {
-    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [] },
+    version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [], debtMonthly: 0, debtStrategy: 'avalanche' },
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
+    debts: [], // credit cards: { id, name, balance, startBalance, apr, minPayment, dueDay, createdAt }
+    debtPayments: [], // { id, debtId, amount, date, createdAt }
     kidIdeas: [], // toddler activity ideas: { id, title, category, notes, link, fav, createdAt }
     kidPlans: [], // { id, title, date, done, createdAt }
     groceries: [], // { id, name, qty, section, from, done, createdAt }
@@ -161,6 +163,11 @@ function normalizeState(s) {
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   if (s.settings && s.settings.groceriesMoved) out.settings.groceriesMoved = true;
   if (s.settings) out.settings.kidName = text(s.settings.kidName, 40).trim();
+  if (s.settings) {
+    const m = Number(s.settings.debtMonthly);
+    out.settings.debtMonthly = Number.isFinite(m) && m > 0 ? Math.min(m, 1e7) : 0;
+    out.settings.debtStrategy = s.settings.debtStrategy === 'snowball' ? 'snowball' : 'avalanche';
+  }
   if (s.settings && Array.isArray(s.settings.mantras)) {
     out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
   }
@@ -191,6 +198,33 @@ function normalizeState(s) {
     const ids = new Set(out.recipes.map(r => r.id));
     for (const [key, id] of Object.entries(s.mealRecipes)) {
       if (/^\d{4}-\d{2}-\d{2}\|(breakfast|lunch|dinner)$/.test(key) && ids.has(id)) out.mealRecipes[key] = id;
+    }
+  }
+  if (Array.isArray(s.debts)) {
+    const num = (v, max) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n * 100) / 100, max) : 0; };
+    out.debts = s.debts
+      .filter(d => d && typeof d === 'object' && text(d.name, 40).trim())
+      .slice(0, 50)
+      .map(d => {
+        const balance = num(d.balance, 1e8);
+        const due = Math.round(Number(d.dueDay));
+        return {
+          id: text(d.id, 64) || uid(),
+          name: text(d.name, 40).trim(),
+          balance,
+          startBalance: Math.max(balance, num(d.startBalance, 1e8)),
+          apr: num(d.apr, 100),
+          minPayment: num(d.minPayment, 1e7),
+          dueDay: due >= 1 && due <= 31 ? due : null,
+          createdAt: timeOr(d.createdAt, Date.now()),
+        };
+      });
+    if (Array.isArray(s.debtPayments)) {
+      const ids = new Set(out.debts.map(d => d.id));
+      out.debtPayments = s.debtPayments
+        .filter(p => p && ids.has(p.debtId) && DATE_RE.test(p.date) && Number(p.amount) > 0)
+        .slice(-2000)
+        .map(p => ({ id: text(p.id, 64) || uid(), debtId: p.debtId, amount: Math.round(Number(p.amount) * 100) / 100, date: p.date, createdAt: timeOr(p.createdAt, Date.now()) }));
     }
   }
   if (Array.isArray(s.kidIdeas)) {
@@ -2200,9 +2234,288 @@ views.more = {
     const open = state.groceries.filter(g => !g.done).length;
     const next = state.birthdays.map(b => nextBirthday(b)).sort()[0];
     $('#more-groceries-note').textContent = open ? `${open} to buy` : '';
+    const owed = openDebts().reduce((s, d) => s + d.balance, 0);
+    $('#more-money-note').textContent = state.debts.length ? (owed ? `${money0(owed)} to go` : 'Debt-free 🎉') : 'Debt payoff plan';
     $('#more-birthdays-note').textContent = next ? `Next: ${relDay(next)}` : '';
   },
 };
+
+/* =========================================================
+   Money — credit card payoff planner (avalanche or snowball).
+   Everything stays on this device.
+   ========================================================= */
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const money = n => usd.format(Math.round(n * 100) / 100);
+const money0 = n => usd0.format(Math.round(n));
+const MAX_MONTHS = 600; // 50 years: treat as "never"
+
+const openDebts = () => state.debts.filter(d => d.balance > 0.005);
+const debtMonthly = () => state.settings.debtMonthly || openDebts().reduce((s, d) => s + d.minPayment, 0);
+
+function monthLabel(offset) {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + offset);
+  return d.toLocaleDateString([], { month: 'short', year: 'numeric' });
+}
+
+/* Month by month: interest is added, every card gets its minimum, and
+   whatever is left goes to the target card (then the next, and so on). */
+function simulateDebts(debts, monthly, strategy) {
+  const cards = debts.filter(d => d.balance > 0.005).map(d => ({ id: d.id, bal: d.balance, apr: d.apr, min: d.minPayment, paidMonth: null }));
+  const order = () => cards.filter(c => c.bal > 0.005).sort((a, b) => strategy === 'snowball'
+    ? a.bal - b.bal || b.apr - a.apr
+    : b.apr - a.apr || a.bal - b.bal);
+  let interest = 0;
+  let firstMonth = null;
+  for (let m = 0; m < MAX_MONTHS; m++) {
+    const live = order();
+    if (!live.length) return { months: m, interest, payoff: Object.fromEntries(cards.map(c => [c.id, c.paidMonth])), firstMonth };
+    const pay = Object.fromEntries(cards.map(c => [c.id, 0]));
+    for (const c of live) { const i = c.bal * c.apr / 100 / 12; c.bal += i; interest += i; }
+    let left = monthly;
+    for (const c of live) { const p = Math.min(c.min, c.bal, left); c.bal -= p; pay[c.id] += p; left -= p; }
+    for (const c of order()) { if (left <= 0.005) break; const p = Math.min(c.bal, left); c.bal -= p; pay[c.id] += p; left -= p; }
+    for (const c of cards) if (c.paidMonth === null && c.bal <= 0.005) { c.bal = 0; c.paidMonth = m; }
+    if (m === 0) firstMonth = pay;
+  }
+  return { months: Infinity, interest, payoff: {}, firstMonth };
+}
+
+function renderMoney() {
+  const debts = state.debts;
+  const open = openDebts();
+  const strategy = state.settings.debtStrategy;
+  const monthly = debtMonthly();
+  const minimums = open.reduce((s, d) => s + d.minPayment, 0);
+  const total = open.reduce((s, d) => s + d.balance, 0);
+  const start = debts.reduce((s, d) => s + d.startBalance, 0);
+  const paid = Math.max(0, start - debts.reduce((s, d) => s + d.balance, 0));
+
+  $('#money-empty').hidden = debts.length > 0;
+  $('#money-main').hidden = debts.length === 0;
+  if (!debts.length) return;
+
+  const plan = simulateDebts(debts, monthly, strategy);
+  const other = simulateDebts(debts, monthly, strategy === 'snowball' ? 'avalanche' : 'snowball');
+
+  // Summary
+  $('#debt-total').textContent = money0(total);
+  $('#debt-paid').textContent = paid > 0 ? `${money0(paid)} paid off so far` : 'Log payments to see your progress';
+  $('#debt-progress').style.width = `${start ? Math.min(100, (paid / start) * 100) : 0}%`;
+  $('#debt-free').innerHTML = !open.length
+    ? '🎉 <strong>Debt-free!</strong> Every card is paid off.'
+    : plan.months === Infinity
+      ? `⚠️ At ${money0(monthly)} a month the balances keep growing. Pay more than the interest to make progress.`
+      : `Debt-free by <strong>${esc(monthLabel(plan.months - 1))}</strong> · ${plural(plan.months, 'month')} · about ${money0(plan.interest)} in interest`;
+
+  // Monthly amount + strategy
+  const input = $('#debt-monthly');
+  if (document.activeElement !== input) input.value = state.settings.debtMonthly ? String(state.settings.debtMonthly) : '';
+  input.placeholder = minimums ? String(Math.ceil(minimums)) : '';
+  $('#debt-monthly-note').textContent = !open.length ? ''
+    : monthly < minimums - 0.005 ? `⚠️ That’s less than your minimums (${money(minimums)}). Late fees and penalty interest can follow.`
+    : state.settings.debtMonthly ? `Minimums add up to ${money(minimums)}; the extra ${money(monthly - minimums)} goes to your target card.`
+    : `Using your minimums (${money(minimums)}). Enter more to pay off faster.`;
+  for (const b of $$('#debt-strategy button')) b.setAttribute('aria-pressed', String(b.dataset.strategy === strategy));
+  $('#debt-strategy-note').textContent = strategy === 'snowball'
+    ? 'Snowball: smallest balance first — quick wins that keep you motivated.'
+    : 'Avalanche: highest interest rate first — saves the most money.';
+  let compare = '';
+  if (open.length > 1 && plan.months !== Infinity && other.months !== Infinity) {
+    const diff = other.interest - plan.interest;
+    const monthsDiff = other.months - plan.months;
+    compare = Math.abs(diff) < 5 && monthsDiff === 0 ? 'Both strategies come out about the same for your cards.'
+      : diff > 0 ? `This saves about ${money0(diff)} compared with ${strategy === 'snowball' ? 'avalanche' : 'snowball'}${monthsDiff > 0 ? ` and finishes ${plural(monthsDiff, 'month')} sooner` : ''}.`
+      : `${strategy === 'snowball' ? 'Avalanche' : 'Snowball'} would save about ${money0(-diff)} more in interest${monthsDiff < 0 ? ` and finish ${plural(-monthsDiff, 'month')} sooner` : ''}.`;
+  }
+  $('#debt-compare').textContent = compare;
+  if (open.some(d => !d.apr)) $('#debt-compare').textContent += `${compare ? ' ' : ''}Add each card’s APR for an accurate plan.`;
+
+  // This month's plan
+  const ordered = open.slice().sort((a, b) => (plan.payoff[a.id] ?? 1e9) - (plan.payoff[b.id] ?? 1e9) || (plan.firstMonth?.[b.id] || 0) - (plan.firstMonth?.[a.id] || 0));
+  const target = ordered.find(d => (plan.firstMonth?.[d.id] || 0) > d.minPayment + 0.005) || ordered[0];
+  $('#debt-plan').innerHTML = open.length ? ordered.map(d => {
+    const amount = plan.firstMonth ? plan.firstMonth[d.id] || 0 : d.minPayment;
+    const paidThisMonth = state.debtPayments.filter(p => p.debtId === d.id && p.date.slice(0, 7) === todayStr().slice(0, 7)).reduce((s, p) => s + p.amount, 0);
+    return `<li class="debt-plan-row${d === target ? ' target' : ''}">
+      <span class="debt-plan-name">${esc(d.name)}${d === target ? ' <span class="pill">Focus here</span>' : ''}
+        <small>${d.dueDay ? `Due on the ${ordinal(d.dueDay)}` : ''}${paidThisMonth ? `${d.dueDay ? ' · ' : ''}${money(paidThisMonth)} paid this month ✓` : ''}</small></span>
+      <strong>${money(amount)}</strong>
+    </li>`;
+  }).join('') : '';
+  $('#debt-plan-card').hidden = !open.length;
+
+  // Cards
+  const row = d => {
+    const pct = d.startBalance ? Math.min(100, ((d.startBalance - d.balance) / d.startBalance) * 100) : 0;
+    const when = d.balance <= 0.005 ? 'Paid off 🎉' : plan.payoff[d.id] != null ? `Paid off by ${monthLabel(plan.payoff[d.id])}` : '';
+    return `<li class="debt">
+      <div class="debt-head"><span class="debt-name">${esc(d.name)}</span><span class="debt-bal">${money(d.balance)}</span></div>
+      <div class="progress" aria-hidden="true"><span style="width:${pct}%"></span></div>
+      <div class="debt-meta subtle">${esc([d.apr ? `${d.apr}% APR` : 'APR not set', d.minPayment ? `min ${money(d.minPayment)}` : '', when].filter(Boolean).join(' · '))}</div>
+      <div class="debt-actions">
+        ${d.balance > 0.005 ? `<button type="button" class="chip" data-action="log-debt-payment" data-id="${esc(d.id)}">Log payment</button>` : ''}
+        <button type="button" class="chip" data-action="edit-debt" data-id="${esc(d.id)}">Edit</button>
+      </div>
+    </li>`;
+  };
+  $('#debt-list').innerHTML = debts.slice().sort((a, b) => (a.balance <= 0.005) - (b.balance <= 0.005) || b.balance - a.balance).map(row).join('');
+
+  // What if you paid more?
+  const ifs = open.length && plan.months !== Infinity ? [50, 100, 200].map(extra => {
+    const r = simulateDebts(debts, monthly + extra, strategy);
+    const sooner = plan.months - r.months;
+    return sooner > 0 || plan.interest - r.interest >= 1
+      ? `<li><span>+${money0(extra)} a month</span><span>${sooner > 0 ? `${plural(sooner, 'month')} sooner` : 'same month'} · save ${money0(plan.interest - r.interest)}</span></li>` : '';
+  }).join('') : '';
+  $('#debt-whatif').innerHTML = ifs;
+  $('#debt-whatif-card').hidden = !ifs;
+
+  // Recent payments
+  const recent = state.debtPayments.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 8);
+  $('#debt-history').innerHTML = recent.map(p => {
+    const d = state.debts.find(x => x.id === p.debtId);
+    return `<li><span>${esc(formatDate(p.date))} · ${esc(d ? d.name : 'Deleted card')}</span><span>${money(p.amount)}</span></li>`;
+  }).join('');
+  $('#debt-history-card').hidden = !recent.length;
+}
+
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+
+views.money = {
+  title: 'Money',
+  tab: 'more',
+  render: renderMoney,
+  fab: { label: 'Add a credit card', run: () => openDebtDialog() },
+};
+
+/* Home: a small debt card, and payment due dates in the schedule. */
+function renderHomeMoney() {
+  const open = openDebts();
+  $('#home-debt-card').hidden = !state.debts.length;
+  if (!state.debts.length) return;
+  const start = state.debts.reduce((s, d) => s + d.startBalance, 0);
+  const paid = Math.max(0, start - state.debts.reduce((s, d) => s + d.balance, 0));
+  const plan = simulateDebts(state.debts, debtMonthly(), state.settings.debtStrategy);
+  $('#home-debt-total').textContent = open.length ? `${money0(open.reduce((s, d) => s + d.balance, 0))} to go` : 'Debt-free! 🎉';
+  $('#home-debt-progress').style.width = `${start ? Math.min(100, (paid / start) * 100) : 0}%`;
+  $('#home-debt-note').textContent = !open.length ? '' : `${paid > 0 ? `${money0(paid)} paid off · ` : ''}${plan.months !== Infinity ? `debt-free by ${monthLabel(plan.months - 1)}` : 'pay more than the interest to make progress'}`;
+}
+homeCards.push(renderHomeMoney);
+
+function debtsDueOn(day) {
+  const d = parseDate(day);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return openDebts().filter(x => x.dueDay && Math.min(x.dueDay, last) === d.getDate());
+}
+
+/* --- Card editor --- */
+function openDebtDialog(id) {
+  const d = id ? state.debts.find(x => x.id === id) : null;
+  const form = $('#debt-form');
+  form.reset();
+  form.dataset.id = d ? d.id : '';
+  $('#debt-dialog-title').textContent = d ? 'Edit card' : 'Add a credit card';
+  $('#debt-name').value = d ? d.name : '';
+  $('#debt-balance').value = d ? String(Math.round(d.balance * 100) / 100) : '';
+  $('#debt-apr').value = d && d.apr ? String(d.apr) : '';
+  $('#debt-min').value = d && d.minPayment ? String(d.minPayment) : '';
+  $('#debt-due').value = d && d.dueDay ? String(d.dueDay) : '';
+  $('#debt-delete').hidden = !d;
+  openDialog($('#debt-dialog'));
+  if (!d) setTimeout(() => $('#debt-name').focus(), 60);
+}
+
+function openPaymentDialog(id) {
+  const d = state.debts.find(x => x.id === id);
+  if (!d) return;
+  const plan = simulateDebts(state.debts, debtMonthly(), state.settings.debtStrategy);
+  const form = $('#payment-form');
+  form.reset();
+  form.dataset.id = d.id;
+  $('#payment-dialog-title').textContent = `Payment · ${d.name}`;
+  $('#payment-amount').value = String(Math.round((plan.firstMonth?.[d.id] || d.minPayment || 0) * 100) / 100 || '');
+  $('#payment-date').value = todayStr();
+  $('#payment-note').textContent = `Balance now ${money(d.balance)}`;
+  openDialog($('#payment-dialog'));
+}
+
+actions['add-debt'] = () => openDebtDialog();
+actions['edit-debt'] = el => openDebtDialog(el.dataset.id);
+actions['log-debt-payment'] = el => openPaymentDialog(el.dataset.id);
+
+const amountIn = sel => {
+  const n = Number(String($(sel).value).replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
+};
+
+inits.push(function initMoney() {
+  $('#debt-strategy').addEventListener('click', e => {
+    const b = e.target.closest('[data-strategy]');
+    if (!b) return;
+    state.settings.debtStrategy = b.dataset.strategy;
+    commit();
+  });
+  $('#debt-monthly').addEventListener('change', e => {
+    const n = amountIn('#debt-monthly');
+    state.settings.debtMonthly = Number.isFinite(n) && n > 0 ? Math.min(n, 1e7) : 0;
+    commit();
+  });
+  const form = $('#debt-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#debt-name').value.trim().slice(0, 40);
+    const balance = amountIn('#debt-balance');
+    const apr = $('#debt-apr').value.trim() ? amountIn('#debt-apr') : 0;
+    const minPayment = $('#debt-min').value.trim() ? amountIn('#debt-min') : 0;
+    const dueDay = Number($('#debt-due').value) || null;
+    if (!name) { $('#debt-name').focus(); return; }
+    if (!Number.isFinite(balance)) { toast('Enter the balance as a number, like 2450.75'); return; }
+    if (!Number.isFinite(apr) || apr > 100) { toast('Enter the APR as a percent, like 24.99'); return; }
+    if (!Number.isFinite(minPayment)) { toast('Enter the minimum payment as a number'); return; }
+    if (dueDay !== null && !(dueDay >= 1 && dueDay <= 31)) { toast('Due day should be 1–31'); return; }
+    const existing = form.dataset.id && state.debts.find(x => x.id === form.dataset.id);
+    if (existing) {
+      // A higher balance (new charges) raises the starting point so progress stays honest.
+      if (balance > existing.balance) existing.startBalance += balance - existing.balance;
+      Object.assign(existing, { name, balance, apr, minPayment, dueDay });
+    } else {
+      state.debts.push({ id: uid(), name, balance, startBalance: balance, apr, minPayment, dueDay, createdAt: Date.now() });
+    }
+    closeDialog($('#debt-dialog'));
+    commit();
+    toast(existing ? 'Card updated' : 'Card added');
+  });
+  $('#debt-delete').addEventListener('click', () => {
+    const index = state.debts.findIndex(x => x.id === form.dataset.id);
+    closeDialog($('#debt-dialog'));
+    if (index < 0) return;
+    const [removed] = state.debts.splice(index, 1);
+    commit();
+    toast('Card removed', { label: 'Undo', run: () => { state.debts.splice(index, 0, removed); commit(); } });
+  });
+  const pform = $('#payment-form');
+  pform.addEventListener('submit', e => {
+    e.preventDefault();
+    const d = state.debts.find(x => x.id === pform.dataset.id);
+    const amount = amountIn('#payment-amount');
+    const date = $('#payment-date').value;
+    if (!d) { closeDialog($('#payment-dialog')); return; }
+    if (!(amount > 0)) { toast('Enter how much you paid'); return; }
+    if (!DATE_RE.test(date)) { toast('Pick the payment date'); return; }
+    const before = d.balance;
+    const p = { id: uid(), debtId: d.id, amount, date, createdAt: Date.now() };
+    d.balance = Math.max(0, Math.round((d.balance - amount) * 100) / 100);
+    state.debtPayments.push(p);
+    closeDialog($('#payment-dialog'));
+    commit();
+    toast(d.balance === 0 ? `🎉 ${d.name} is paid off!` : `${money(amount)} logged · ${money(d.balance)} left`, {
+      label: 'Undo', run: () => { d.balance = before; state.debtPayments = state.debtPayments.filter(x => x !== p); commit(); },
+    });
+  });
+});
 
 /* =========================================================
    Meals — today's meals on Home, a weekly planner
@@ -3358,9 +3671,10 @@ function agendaFor(day) {
   const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
   const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
   const kid = state.kidPlans.filter(p => p.date === day && !p.done).map(p => ({ when: '🧸', title: p.title, kind: 'kid' }));
+  const bills = debtsDueOn(day).map(d => ({ when: '💳', title: `${d.name} payment due`, kind: 'bill' }));
   const tasks = sortTasks(state.tasks.filter(t => !t.done && t.due === day))
     .map(t => ({ when: 'To-do', title: t.title, kind: 'task' }));
-  return [...birthdays, ...events, ...kid, ...tasks];
+  return [...birthdays, ...bills, ...events, ...kid, ...tasks];
 }
 
 const agendaRow = item => `<li><div class="event ${item.kind}"><span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}</span></div></li>`;

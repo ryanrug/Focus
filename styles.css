@@ -337,6 +337,38 @@ p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .recipe-links[hidden] { display: none; }
 .meal-recipe { padding: 0; min-height: 0; text-align: left; font-weight: 500; }
 
+/* ---------- Money ---------- */
+.debt-summary { display: flex; flex-direction: column; gap: 6px; }
+.debt-label { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.debt-total { font-family: var(--serif); font-size: 2.4rem; line-height: 1.1; }
+.debt-free { margin: 6px 0 0; }
+.money-input { position: relative; }
+.money-input > span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.money-input .input { padding-left: 26px; }
+.debt-fields { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; }
+.debt-plan { list-style: none; margin: 0; padding: 0; }
+.debt-plan-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.debt-plan-row + .debt-plan-row { border-top: 1px solid var(--border); }
+.debt-plan-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.debt-plan-name small { color: var(--muted); font-size: .8125rem; }
+.debt-plan-name small:empty { display: none; }
+.debt-plan-row strong { font-family: var(--serif); font-size: 1.2rem; font-weight: 500; }
+.debt-plan-row.target strong { color: var(--accent); }
+.debt-plan-row .pill { align-self: flex-start; margin: 2px 0;  background: var(--accent-soft); color: var(--accent); }
+.debt-list { list-style: none; margin: 0; padding: 0; }
+.debt { padding: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.debt + .debt { border-top: 1px solid var(--border); }
+.debt-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.debt-name { font-weight: 600; overflow-wrap: anywhere; }
+.debt-bal { font-family: var(--serif); font-size: 1.2rem; white-space: nowrap; }
+.debt .progress > span { background: var(--good); }
+.debt-meta { font-size: .8125rem; }
+.debt-actions { display: flex; gap: 6px; }
+.debt-actions .chip { min-height: 36px; }
+.home-debt { margin: 0 0 8px; font-family: var(--serif); font-size: 1.5rem; }
+.home-debt strong { font-weight: 500; }
+#home-debt-card .progress > span, .debt-summary .progress > span { background: var(--good); }
+
 /* ---------- Toddler ---------- */
 .kid-plans { list-style: none; margin: 0; padding: 0; }
 .kid-plan { display: flex; align-items: center; gap: 6px; min-height: 48px; }
