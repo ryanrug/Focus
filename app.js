@@ -1760,7 +1760,7 @@ function openMealPhoto(key) {
    ========================================================= */
 const MEALDB = 'https://www.themealdb.com/api/json/v1/1/';
 const RECIPE_CATEGORIES = ['Chicken', 'Beef', 'Seafood', 'Vegetarian', 'Pasta', 'Breakfast', 'Dessert', 'Side'];
-let recipeMode = 'saved';   // 'saved' | 'search' | 'category' | 'random' | 'import'
+let recipeMode = 'saved';   // 'saved' | 'picks' | 'search' | 'category' | 'random' | 'import'
 let recipeQuery = '';
 let recipeResults = [];     // [{ extId, title, image, category?, area? }]
 let recipeStatus = '';      // '', 'loading', or an error message
@@ -1802,7 +1802,7 @@ const recipeById = id => state.recipes.find(r => r.id === id) || null;
 
 async function loadRecipes(mode, query = '') {
   recipeMode = mode; recipeQuery = query;
-  if (mode === 'saved') { recipeStatus = ''; render(); return; }
+  if (mode === 'saved' || mode === 'picks') { recipeStatus = ''; render(); return; }
   const ticket = ++recipeRequest;
   recipeStatus = 'loading'; recipeResults = []; render();
   try {
@@ -1842,7 +1842,7 @@ function renderRecipes() {
     const on = recipeMode === mode && (mode !== 'category' || recipeQuery === value);
     return `<button type="button" class="chip bucket-chip${on ? ' on' : ''}" data-recipe-mode="${mode}" data-value="${esc(value)}" aria-pressed="${on}">${label}</button>`;
   };
-  $('#recipe-cats').innerHTML = [chip('saved', '', `♥ Saved${state.recipes.length ? ` <span class="count">${state.recipes.length}</span>` : ''}`), chip('random', '', '✨ Ideas'),
+  $('#recipe-cats').innerHTML = [chip('saved', '', `♥ Saved${state.recipes.length ? ` <span class="count">${state.recipes.length}</span>` : ''}`), chip('picks', '', '✦ Picks for you'), chip('random', '', '✨ Ideas'),
     ...RECIPE_CATEGORIES.map(c => chip('category', c, esc(c)))].join('');
   const out = $('#recipe-results');
   if (recipeMode === 'saved') {
@@ -1852,6 +1852,7 @@ function renderRecipes() {
       : `<div class="card"><ul class="task-list">${emptyRow('Your recipe box is empty', 'Search above, tap ✨ Ideas or a category, then tap ♥ to save. Or tap + to add your own.')}</ul></div>`;
     return;
   }
+  if (recipeMode === 'picks') { out.innerHTML = picksHtml(); return; }
   if (recipeStatus === 'loading') { out.innerHTML = `<p class="hint recipe-status">${recipeMode === 'import' ? 'Reading that page…' : 'Finding recipes…'}</p>`; return; }
   if (recipeStatus === 'setup') {
     out.innerHTML = `<div class="card"><h2>One-time setup</h2><p>To turn links into recipes, Focus uses your free Google Apps Script — the same one as Google Calendar. Websites don’t let other websites read their pages directly, so the script reads the page for you.</p>
@@ -2092,6 +2093,40 @@ async function importRecipe(url) {
   }
 }
 
+/* Hand-picked healthy lunches and dinners from favourite sites (Dec 2026).
+   Tap Save to import the full recipe through the Google script, or open the site. */
+const RECIPE_PICKS = [
+  // Lunch
+  { meal: 'Lunch', site: 'What’s Gaby Cooking', title: 'Easy Chickpea Chopped Salad', link: 'https://whatsgabycooking.com/easy-chickpea-chopped-salad/', note: 'Make-ahead, packed with protein and veggies, bright lemony dressing' },
+  { meal: 'Lunch', site: 'What’s Gaby Cooking', title: 'The New Go-To Kale Salad', link: 'https://whatsgabycooking.com/the-new-go-to-kale-salad/', note: 'Kale with flaked salmon' },
+  { meal: 'Lunch', site: 'Love and Lemons', title: 'Mediterranean Quinoa Bowl', link: 'https://www.loveandlemons.com/quinoa-bowl/', note: 'Quinoa, chickpeas, cucumber, avocado and garlic yogurt sauce' },
+  { meal: 'Lunch', site: 'Love and Lemons', title: 'Easy Power Lunch Bowls', link: 'https://www.loveandlemons.com/easy-power-lunch-bowls/', note: 'Roasted sweet potato, marinated chickpeas, kale and avocado · vegan' },
+  { meal: 'Lunch', site: 'Half Baked Harvest', title: 'Glowing Citrus, Avocado, Quinoa and Blackened Salmon Salad', link: 'https://www.halfbakedharvest.com/glowing-citrus-avocado-quinoa-blackened-salmon-salad/', note: 'Winter citrus with quinoa and blackened salmon' },
+  // Dinner
+  { meal: 'Dinner', site: 'What’s Gaby Cooking', title: 'Chicken Larb Bowls', link: 'https://whatsgabycooking.com/chicken-larb-bowls/', note: 'Ground chicken over coconut lime rice · 25 minutes · her most popular bowl' },
+  { meal: 'Dinner', site: 'What’s Gaby Cooking', title: 'Black Bean Sweet Potato Chili', link: 'https://whatsgabycooking.com/black-bean-sweet-potato-chili/', note: 'Vegetarian chili with quinoa · freezes well' },
+  { meal: 'Dinner', site: 'What’s Gaby Cooking', title: 'Greek Chicken Bowls', link: 'https://whatsgabycooking.com/greek-chicken-bowls/', note: 'Chicken, tomatoes, cucumber salad and dill · 30 minutes' },
+  { meal: 'Dinner', site: 'Love and Lemons', title: 'Curry Lentil Soup', link: 'https://www.loveandlemons.com/curry-lentil-soup/', note: 'One-pot, vegan, about 30 minutes · freezes well' },
+  { meal: 'Dinner', site: 'Love and Lemons', title: 'Crispy Tofu Bowls', link: 'https://www.loveandlemons.com/tofu-bowl/', note: 'Brown rice, crispy tofu, roasted broccoli and carrot ginger dressing' },
+  { meal: 'Dinner', site: 'Half Baked Harvest', title: 'Sheet Pan Chipotle Salmon with Cilantro Lime Sauce', link: 'https://www.halfbakedharvest.com/chipotle-salmon/', note: 'Salmon and veggies on one pan, over quinoa · good for meal prep' },
+  { meal: 'Dinner', site: 'Half Baked Harvest', title: 'Sheet Pan Salmon with Citrus Avocado Salsa', link: 'https://www.halfbakedharvest.com/sheet-pan-salmon/', note: 'Citrus-herb salmon with baby potatoes and arugula · about 494 calories' },
+];
+
+function picksHtml() {
+  const row = p => {
+    const saved = state.recipes.find(r => sameLink(r.link, p.link));
+    return `<li class="pick">
+      <div class="pick-main"><span class="pick-site">${esc(p.site)}</span><span class="pick-title">${esc(p.title)}</span><span class="subtle">${esc(p.note)}</span></div>
+      <div class="pick-actions">
+        ${saved ? `<button type="button" class="chip on" data-action="open-recipe" data-recipe-id="${esc(saved.id)}">♥ Saved</button>`
+          : `<button type="button" class="chip" data-pick-save="${esc(p.link)}">♡ Save</button>`}
+        <a class="link-btn" href="${esc(p.link)}" target="_blank" rel="noopener">Open ↗</a>
+      </div></li>`;
+  };
+  return ['Lunch', 'Dinner'].map(meal => `<div class="card"><h2>${meal}</h2><ul class="pick-list">${RECIPE_PICKS.filter(p => p.meal === meal).map(row).join('')}</ul></div>`).join('')
+    + `<p class="hint">Healthy picks from What’s Gaby Cooking, Love and Lemons and Half Baked Harvest. ♡ Save brings in the full recipe and photo (uses your Google script).</p>`;
+}
+
 /* --- Your own recipe --- */
 function openRecipeEditor(id) {
   const r = id ? recipeById(id) : null;
@@ -2122,6 +2157,8 @@ inits.push(function initRecipes() {
   document.addEventListener('click', e => {
     const mode = e.target.closest('[data-recipe-mode]');
     if (mode) { loadRecipes(mode.dataset.recipeMode, mode.dataset.value); return; }
+    const pick = e.target.closest('[data-pick-save]');
+    if (pick) { importRecipe(pick.dataset.pickSave); return; }
     const card = e.target.closest('.recipe-card');
     if (card) showRecipe({ id: card.dataset.recipeId, extId: card.dataset.recipeExt });
   });
