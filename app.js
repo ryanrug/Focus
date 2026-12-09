@@ -808,13 +808,13 @@ function topThree() {
 }
 
 /* Words for the day: they change at midnight and repeat through the year. */
-const HERO_QUOTES = [
-  ['Your whole life can change in one year.', 'Make this the one.'],
-  ['Small steps every day', 'add up to big things.'],
-  ['Progress, not perfection.', 'One thing at a time.'],
-  ['Make today count.', 'Gently, but surely.'],
-  ['Begin where you are.', 'Use what you have.'],
-  ['Slow growth is still growth.', 'Keep going.'],
+const HERO_QUOTES = [ // from "25 Mantras for a Grounded Life" — a different one each day
+  ['I can build a life that feels peaceful, free, connected, inspired, and grounded—', 'one choice at a time.'],
+  ['Make room for calm.', 'Peaceful'],
+  ['Choose your own direction.', 'Free'],
+  ['Be present, and stay connected to yourself.', 'Connected'],
+  ['Make space for curiosity and possibility.', 'Inspired'],
+  ['Return to what is steady and true.', 'Grounded'],
 ];
 const AFFIRMATIONS = [ // "25 Mantras for a Grounded Life" — one a week, in order
   // Peaceful
