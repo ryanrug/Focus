@@ -194,7 +194,7 @@ function normalizeState(s) {
     }
   }
   if (Array.isArray(s.kidIdeas)) {
-    const cats = ['outdoor', 'outings', 'crafts', 'sensory', 'learning', 'music', 'indoor', 'kitchen'];
+    const cats = ['outdoor', 'outings', 'crafts', 'sensory', 'learning', 'music', 'indoor', 'kitchen', 'holiday'];
     out.kidIdeas = s.kidIdeas
       .filter(i => i && typeof i === 'object' && text(i.title, 100).trim())
       .slice(0, 500)
@@ -1945,7 +1945,28 @@ inits.push(function initGroceries() {
 const KID_CATEGORIES = [
   ['outdoor', '🌳', 'Outdoors'], ['outings', '🚗', 'Outings'], ['crafts', '🎨', 'Arts & crafts'], ['sensory', '🫧', 'Sensory play'],
   ['learning', '📚', 'Learning'], ['music', '🎵', 'Music & movement'], ['indoor', '🏠', 'Indoor play'], ['kitchen', '🧁', 'Kitchen helper'],
+  ['holiday', '🎄', 'Holiday crafts'],
 ];
+/* Holiday crafts are suggested from November to early January. */
+const HOLIDAY_STARTERS = [
+  ['Handprint reindeer', 'holiday', 'Brown paint handprint (fingers are the antlers); you draw the eyes and a red nose'],
+  ['Paint your own wrapping paper', 'holiday', 'Stamp brown kraft paper with cookie cutters or halved apples dipped in paint'],
+  ['Sticker Christmas tree', 'holiday', 'Cut a big green paper triangle; she decorates it with dot stickers'],
+  ['Paper plate wreath', 'holiday', 'Glue stick + torn green and red tissue paper on a paper plate with the middle cut out'],
+  ['Cotton ball snowman', 'holiday', 'Glue big cotton balls onto dark paper; draw the face and scarf together'],
+  ['Footprint tree card', 'holiday', 'Green paint footprint, upside down, makes a tree — great for grandparents'],
+  ['Sticky-paper snowflake window', 'holiday', 'Contact paper sticky side out on the window; she presses on tissue paper squares'],
+  ['Salt dough handprint ornament', 'holiday', 'You mix and bake; she presses her hand in. Keep the dough out of her mouth — it’s very salty'],
+  ['Painted pinecones', 'holiday', 'Washable paint on big pinecones; add a ribbon to hang them'],
+  ['Scribble cards for family', 'holiday', 'Crayons on folded card stock; you write a note inside'],
+  ['Decorate a paper gingerbread person', 'holiday', 'Big cut-out shape, crayons and large stickers'],
+  ['Jingle bell shaker', 'holiday', 'Large bells sealed tight inside a plastic bottle — shake along to holiday songs'],
+];
+function seasonalStarters() {
+  const d = new Date();
+  const holidaySeason = d.getMonth() >= 10 || (d.getMonth() === 0 && d.getDate() <= 6);
+  return holidaySeason ? [...HOLIDAY_STARTERS, ...KID_STARTERS] : KID_STARTERS;
+}
 const kidCat = id => KID_CATEGORIES.find(c => c[0] === id) || KID_CATEGORIES[6];
 const KID_STARTERS = [
   ['Bubbles in the yard', 'outdoor', 'Chase and pop them; try a bubble wand for big ones'],
@@ -1997,7 +2018,7 @@ function renderKid() {
   // Today: what's planned, or an idea that suits the weather
   const todays = kidPlansOn(today);
   let todayHtml = todays.length ? `<ul class="kid-plans">${todays.map(p => kidPlanRow(p)).join('')}</ul>` : '';
-  const pool = state.kidIdeas.length ? state.kidIdeas : KID_STARTERS.map(([title, category, notes]) => ({ id: '', title, category, notes }));
+  const pool = state.kidIdeas.length ? state.kidIdeas : seasonalStarters().map(([title, category, notes]) => ({ id: '', title, category, notes }));
   const indoorOnly = badWeatherToday();
   const fits = pool.filter(i => !indoorOnly || i.category !== 'outdoor');
   const pick = fits.length ? fits[(dayIndex() + kidSuggestion) % fits.length] : null;
@@ -2048,13 +2069,21 @@ function renderKid() {
 
   // Starter ideas not yet in the bank
   const have = new Set(state.kidIdeas.map(i => i.title.toLowerCase()));
-  const starters = KID_STARTERS.filter(([title]) => !have.has(title.toLowerCase()));
+  const starters = seasonalStarters().filter(([title]) => !have.has(title.toLowerCase()));
   $('#kid-starters-wrap').hidden = !starters.length;
-  $('#kid-starters').innerHTML = starters.map(([title, category, notes]) => `<li class="kid-idea">
+  const holidays = starters.some(([, c]) => c === 'holiday');
+  $('#kid-starters-note').textContent = holidays ? '🎄 Holiday crafts and other simple activities to add' : 'Simple toddler activities to add';
+  let lastGroup = '';
+  $('#kid-starters').innerHTML = starters.map(([title, category, notes]) => {
+    const group = !holidays ? '' : category === 'holiday' ? 'Holiday crafts' : 'Everyday ideas';
+    const head = group && group !== lastGroup ? `<li class="bucket-head">${group}</li>` : '';
+    lastGroup = group;
+    return `${head}<li class="kid-idea">
       <span class="kid-emoji" aria-hidden="true">${kidCat(category)[1]}</span>
       <span class="kid-starter-text"><span class="kid-idea-title">${esc(title)}</span>${notes ? `<span class="subtle">${esc(notes)}</span>` : ''}</span>
       <button type="button" class="chip" data-action="add-kid-starter" data-title="${esc(title)}">+ Add</button>
-    </li>`).join('');
+    </li>`;
+  }).join('');
 }
 
 views.kid = {
@@ -2075,7 +2104,7 @@ actions['next-kid-idea'] = () => { kidSuggestion++; renderKid(); };
 actions['fav-kid-idea'] = el => { const i = state.kidIdeas.find(x => x.id === el.dataset.id); if (i) { i.fav = !i.fav; commit(); } };
 actions['edit-kid-idea'] = el => openKidIdeaDialog(el.dataset.id);
 actions['add-kid-starter'] = el => {
-  const s = KID_STARTERS.find(([title]) => title === el.dataset.title);
+  const s = [...HOLIDAY_STARTERS, ...KID_STARTERS].find(([title]) => title === el.dataset.title);
   if (!s) return;
   state.kidIdeas.push({ id: uid(), title: s[0], category: s[1], notes: s[2], link: '', fav: false, createdAt: Date.now() });
   commit();
