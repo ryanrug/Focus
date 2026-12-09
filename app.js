@@ -23,6 +23,8 @@ function defaultState() {
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
+    mealRecipes: {}, // { 'YYYY-MM-DD|slot': recipeId } — planned meals that came from a recipe
+    recipes: [], // saved recipes: { id, source: 'mealdb' | 'mine', extId, title, category, area, image, ingredients: [{ name, measure }], steps, link, video, savedAt }
     birthdays: [], // { id, name, month 1-12, day, year | null, note, createdAt }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
@@ -154,6 +156,34 @@ function normalizeState(s) {
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   if (s.settings && Array.isArray(s.settings.mantras)) {
     out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
+  }
+  if (Array.isArray(s.recipes)) {
+    const https = v => (typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v) ? v.slice(0, 500) : '');
+    out.recipes = s.recipes
+      .filter(r => r && typeof r === 'object' && text(r.title, 120).trim())
+      .slice(0, 300)
+      .map(r => ({
+        id: text(r.id, 64) || uid(),
+        source: r.source === 'mine' ? 'mine' : 'mealdb',
+        extId: text(r.extId, 32),
+        title: text(r.title, 120).trim(),
+        category: text(r.category, 40),
+        area: text(r.area, 40),
+        image: https(r.image),
+        ingredients: (Array.isArray(r.ingredients) ? r.ingredients : [])
+          .filter(i => i && text(i.name, 120).trim()).slice(0, 60)
+          .map(i => ({ name: text(i.name, 120).trim(), measure: text(i.measure, 60).trim() })),
+        steps: (Array.isArray(r.steps) ? r.steps : []).map(x => text(x, 1000).trim()).filter(Boolean).slice(0, 60),
+        link: https(r.link),
+        video: https(r.video),
+        savedAt: timeOr(r.savedAt, Date.now()),
+      }));
+  }
+  if (s.mealRecipes && typeof s.mealRecipes === 'object') {
+    const ids = new Set(out.recipes.map(r => r.id));
+    for (const [key, id] of Object.entries(s.mealRecipes)) {
+      if (/^\d{4}-\d{2}-\d{2}\|(breakfast|lunch|dinner)$/.test(key) && ids.has(id)) out.mealRecipes[key] = id;
+    }
   }
   if (Array.isArray(s.birthdays)) {
     out.birthdays = s.birthdays
@@ -1619,7 +1649,11 @@ function renderHomeMeals() {
   }
   $('#meals-today').innerHTML = MEAL_SLOTS.map(([slot, label]) => {
     const photo = mealPhoto(day, slot);
-    return `<dt>${label}</dt><dd class="${m[slot] ? '' : 'none'}"><span>${m[slot] ? esc(m[slot]) : '—'}</span>${photo
+    const recipe = recipeById(state.mealRecipes[`${day}|${slot}`]);
+    const name = !m[slot] ? '—' : recipe && recipe.title.slice(0, 200) === m[slot]
+      ? `<button type="button" class="link-btn meal-recipe" data-action="open-recipe" data-recipe-id="${esc(recipe.id)}">${esc(m[slot])} <span aria-hidden="true">📖</span></button>`
+      : esc(m[slot]);
+    return `<dt>${label}</dt><dd class="${m[slot] ? '' : 'none'}"><span>${name}</span>${photo
       ? `<button type="button" class="meal-thumb" data-meal-photo="${day}|${slot}" style="background-image:url('${photo}')" aria-label="${label} photo"></button>` : ''}</dd>`;
   }).join('');
 }
@@ -1717,6 +1751,291 @@ function openMealPhoto(key) {
   $('#meal-photo-img').src = photos.meals[key];
   openDialog($('#meal-photo-dialog'));
 }
+
+/* =========================================================
+   Recipes — find recipes (TheMealDB, free, no key), save favourites,
+   add your own, put them on the meal plan and send ingredients to
+   a "Groceries" task bucket.
+   ========================================================= */
+const MEALDB = 'https://www.themealdb.com/api/json/v1/1/';
+const RECIPE_CATEGORIES = ['Chicken', 'Beef', 'Seafood', 'Vegetarian', 'Pasta', 'Breakfast', 'Dessert', 'Side'];
+let recipeMode = 'saved';   // 'saved' | 'search' | 'category' | 'random'
+let recipeQuery = '';
+let recipeResults = [];     // [{ extId, title, image, category?, area? }]
+let recipeStatus = '';      // '', 'loading', or an error message
+let recipeRequest = 0;      // ignore answers to older searches
+const recipeCache = new Map(); // extId → full recipe from TheMealDB
+let openRecipe = null;      // recipe shown in the dialog
+
+async function mealdb(path) {
+  if (!navigator.onLine) throw new Error('You’re offline — your saved recipes still work.');
+  let res;
+  try { res = await fetch(MEALDB + path); } catch { throw new Error('Couldn’t reach the recipe service. Try again in a moment.'); }
+  if (!res.ok) throw new Error('The recipe service isn’t answering right now.');
+  const data = await res.json();
+  return Array.isArray(data.meals) ? data.meals : [];
+}
+
+const httpsOrEmpty = v => (typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v.trim()) ? v.trim() : '');
+
+/* TheMealDB's shape → ours. */
+function fromMealDB(m) {
+  const ingredients = [];
+  for (let i = 1; i <= 20; i++) {
+    const name = (m['strIngredient' + i] || '').trim();
+    if (name) ingredients.push({ name, measure: (m['strMeasure' + i] || '').trim() });
+  }
+  const steps = String(m.strInstructions || '').split(/\r?\n+/)
+    .map(s => s.trim().replace(/^(step\s*)?\d+[.):]?\s*/i, ''))
+    .filter(s => s.length > 1 && !/^step\s*\d*$/i.test(s));
+  return {
+    id: '', source: 'mealdb', extId: String(m.idMeal), title: String(m.strMeal || 'Recipe'),
+    category: m.strCategory || '', area: m.strArea || '', image: httpsOrEmpty(m.strMealThumb),
+    ingredients, steps, link: httpsOrEmpty(m.strSource), video: httpsOrEmpty(m.strYoutube),
+  };
+}
+
+const savedRecipe = extId => state.recipes.find(r => r.extId && r.extId === extId) || null;
+const recipeById = id => state.recipes.find(r => r.id === id) || null;
+
+async function loadRecipes(mode, query = '') {
+  recipeMode = mode; recipeQuery = query;
+  if (mode === 'saved') { recipeStatus = ''; render(); return; }
+  const ticket = ++recipeRequest;
+  recipeStatus = 'loading'; recipeResults = []; render();
+  try {
+    let list;
+    if (mode === 'search') list = (await mealdb('search.php?s=' + encodeURIComponent(query))).map(fromMealDB);
+    else if (mode === 'category') list = (await mealdb('filter.php?c=' + encodeURIComponent(query))).map(m => ({ extId: String(m.idMeal), title: m.strMeal, image: httpsOrEmpty(m.strMealThumb) }));
+    else { // a handful of random ideas
+      let failure = null;
+      const got = await Promise.all(Array.from({ length: 6 }, () => mealdb('random.php').catch(err => { failure = err; return []; })));
+      if (!got.flat().length && failure) throw failure;
+      list = [...new Map(got.flat().map(m => [m.idMeal, fromMealDB(m)])).values()];
+    }
+    for (const r of list) if (r.steps) recipeCache.set(r.extId, r);
+    if (ticket !== recipeRequest) return;
+    recipeResults = list.slice(0, 60);
+    recipeStatus = '';
+  } catch (err) {
+    if (ticket !== recipeRequest) return;
+    recipeStatus = err.message;
+  }
+  render();
+}
+
+function recipeCard(r, saved) {
+  const meta = saved ? (r.source === 'mine' ? 'My recipe' : [r.category, r.area].filter(Boolean).join(' · ')) : [r.category, r.area].filter(Boolean).join(' · ');
+  const img = r.image ? `<img src="${esc(r.image)}/preview" alt="" loading="lazy" onerror="this.onerror=null;this.src='${esc(r.image)}'">` : `<span class="recipe-ph" aria-hidden="true">🍽️</span>`;
+  const attr = saved ? `data-recipe-id="${esc(r.id)}"` : `data-recipe-ext="${esc(r.extId)}"`;
+  const fav = saved || savedRecipe(r.extId) ? '<span class="recipe-fav" aria-label="Saved">♥</span>' : '';
+  return `<button type="button" class="recipe-card" ${attr}>${img}${fav}<span class="recipe-card-title">${esc(r.title)}</span>${meta ? `<span class="recipe-card-meta">${esc(meta)}</span>` : ''}</button>`;
+}
+
+function renderRecipes() {
+  const chip = (mode, value, label) => {
+    const on = recipeMode === mode && (mode !== 'category' || recipeQuery === value);
+    return `<button type="button" class="chip bucket-chip${on ? ' on' : ''}" data-recipe-mode="${mode}" data-value="${esc(value)}" aria-pressed="${on}">${label}</button>`;
+  };
+  $('#recipe-cats').innerHTML = [chip('saved', '', `♥ Saved${state.recipes.length ? ` <span class="count">${state.recipes.length}</span>` : ''}`), chip('random', '', '✨ Ideas'),
+    ...RECIPE_CATEGORIES.map(c => chip('category', c, esc(c)))].join('');
+  const out = $('#recipe-results');
+  if (recipeMode === 'saved') {
+    const list = state.recipes.slice().sort((a, b) => b.savedAt - a.savedAt);
+    out.innerHTML = list.length
+      ? `<div class="recipe-grid">${list.map(r => recipeCard(r, true)).join('')}</div>`
+      : `<div class="card"><ul class="task-list">${emptyRow('Your recipe box is empty', 'Search above, tap ✨ Ideas or a category, then tap ♥ to save. Or tap + to add your own.')}</ul></div>`;
+    return;
+  }
+  if (recipeStatus === 'loading') { out.innerHTML = `<p class="hint recipe-status">Finding recipes…</p>`; return; }
+  if (recipeStatus) { out.innerHTML = `<div class="card"><ul class="task-list">${emptyRow('No recipes right now', recipeStatus)}</ul></div>`; return; }
+  const title = recipeMode === 'search' ? `Results for “${recipeQuery}”` : recipeMode === 'category' ? recipeQuery : 'Ideas for you';
+  out.innerHTML = recipeResults.length
+    ? `<p class="recipe-status"><span>${esc(title)}</span>${recipeMode === 'random' ? '<button type="button" class="link-btn" data-recipe-mode="random" data-value="">More ideas</button>' : ''}</p><div class="recipe-grid">${recipeResults.map(r => recipeCard(r, false)).join('')}</div>`
+    : `<div class="card"><ul class="task-list">${emptyRow('Nothing found', `No recipes match “${recipeQuery}”. Try one ingredient, like chicken or lentils.`)}</ul></div>`;
+}
+
+views.recipes = {
+  title: 'Recipes',
+  render: renderRecipes,
+  fab: { label: 'Add your own recipe', run: () => openRecipeEditor() },
+};
+
+/* --- Recipe dialog --- */
+async function showRecipe({ id, extId }) {
+  let r = id ? recipeById(id) : savedRecipe(extId) || recipeCache.get(extId);
+  if (!r && extId) {
+    try {
+      const [m] = await mealdb('lookup.php?i=' + encodeURIComponent(extId));
+      if (!m) throw new Error('That recipe isn’t available any more.');
+      r = fromMealDB(m);
+      recipeCache.set(extId, r);
+    } catch (err) { toast(err.message); return; }
+  }
+  if (!r) return;
+  openRecipe = r;
+  fillRecipeDialog();
+  $('#recipe-plan').hidden = true;
+  openDialog($('#recipe-dialog'));
+  $('#recipe-dialog').scrollTop = 0;
+}
+
+function fillRecipeDialog() {
+  const r = openRecipe;
+  const saved = r.id ? recipeById(r.id) : savedRecipe(r.extId);
+  $('#recipe-img').hidden = !r.image;
+  if (r.image) $('#recipe-img').src = r.image;
+  $('#recipe-title').textContent = r.title;
+  $('#recipe-meta').textContent = r.source === 'mine' ? 'My recipe' : [r.category, r.area].filter(Boolean).join(' · ');
+  $('#recipe-save').textContent = saved ? '♥ Saved' : '♡ Save';
+  $('#recipe-save').classList.toggle('on', Boolean(saved));
+  $('#recipe-edit').hidden = r.source !== 'mine';
+  $('#recipe-ingredients').innerHTML = r.ingredients.length
+    ? r.ingredients.map(i => `<li><label><input type="checkbox"><span>${i.measure ? `<b>${esc(i.measure)}</b> ` : ''}${esc(i.name)}</span></label></li>`).join('')
+    : '<li class="subtle">No ingredients listed.</li>';
+  $('#recipe-steps').innerHTML = r.steps.length ? r.steps.map(s => `<li>${esc(s)}</li>`).join('') : '<li class="subtle">No steps listed.</li>';
+  const links = [];
+  if (r.link) links.push(`<a class="link-btn" href="${esc(r.link)}" target="_blank" rel="noopener">Original recipe ↗</a>`);
+  if (r.video) links.push(`<a class="link-btn" href="${esc(r.video)}" target="_blank" rel="noopener">Watch the video ↗</a>`);
+  $('#recipe-links').innerHTML = links.join('');
+  $('#recipe-links').hidden = !links.length;
+}
+
+/* Keep a recipe in the box; returns the saved copy. */
+function keepRecipe(r) {
+  const existing = r.id ? recipeById(r.id) : savedRecipe(r.extId);
+  if (existing) return existing;
+  const copy = { ...r, id: uid(), savedAt: Date.now() };
+  state.recipes.unshift(copy);
+  return copy;
+}
+
+function openPlanPicker() {
+  const today = todayStr();
+  $('#recipe-plan-day').innerHTML = Array.from({ length: 14 }, (_, i) => addDays(today, i))
+    .map(d => `<option value="${d}">${esc(relDay(d) === 'Today' || relDay(d) === 'Tomorrow' ? `${relDay(d)} · ${formatDate(d, { weekday: 'long' })}` : formatDate(d, { weekday: 'long', day: 'numeric', month: 'short' }))}</option>`).join('');
+  $('#recipe-plan').hidden = false;
+  $('#recipe-plan').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function addToPlan(day, slot) {
+  const r = keepRecipe(openRecipe);
+  openRecipe = r;
+  state.meals[day] = { ...(state.meals[day] || {}), [slot]: r.title.slice(0, 200) };
+  state.mealRecipes[`${day}|${slot}`] = r.id;
+  commit();
+  fillRecipeDialog();
+  $('#recipe-plan').hidden = true;
+  const label = MEAL_SLOTS.find(([s]) => s === slot)[1].toLowerCase();
+  toast(`Added to ${relDay(day) === 'Today' || relDay(day) === 'Tomorrow' ? relDay(day).toLowerCase() : formatDate(day, { weekday: 'long' })}’s ${label}`);
+}
+
+function addToGroceries() {
+  const r = openRecipe;
+  if (!r.ingredients.length) { toast('This recipe has no ingredients listed'); return; }
+  let bucket = state.buckets.find(b => b.name.toLowerCase() === 'groceries');
+  const newBucket = !bucket;
+  if (newBucket) { bucket = { id: uid(), name: 'Groceries', createdAt: Date.now() }; state.buckets.push(bucket); }
+  const have = new Set(state.tasks.filter(t => !t.done && t.bucket === bucket.id).map(t => t.title.toLowerCase()));
+  const added = [];
+  for (const i of r.ingredients) {
+    const title = `${i.name}${i.measure ? ` (${i.measure})` : ''}`.slice(0, 200);
+    if (have.has(title.toLowerCase())) continue;
+    have.add(title.toLowerCase());
+    const t = normalizeTask({ id: uid(), title, priority: 'low', due: null, notes: `For ${r.title}`, bucket: bucket.id, createdAt: Date.now(), updatedAt: Date.now() });
+    state.tasks.push(t); added.push(t.id);
+  }
+  commit();
+  toast(added.length ? `${plural(added.length, 'ingredient')} added to Groceries` : 'Already on your Groceries list', added.length ? {
+    label: 'Undo', run: () => {
+      state.tasks = state.tasks.filter(t => !added.includes(t.id));
+      if (newBucket && !state.tasks.some(t => t.bucket === bucket.id)) state.buckets = state.buckets.filter(b => b.id !== bucket.id);
+      commit();
+    },
+  } : undefined);
+}
+
+/* --- Your own recipe --- */
+function openRecipeEditor(id) {
+  const r = id ? recipeById(id) : null;
+  const form = $('#my-recipe-form');
+  form.reset();
+  form.dataset.id = r ? r.id : '';
+  $('#my-recipe-dialog-title').textContent = r ? 'Edit recipe' : 'Add your own recipe';
+  $('#my-recipe-title').value = r ? r.title : '';
+  $('#my-recipe-ingredients').value = r ? r.ingredients.map(i => (i.measure ? `${i.measure} ${i.name}` : i.name)).join('\n') : '';
+  $('#my-recipe-steps').value = r ? r.steps.join('\n') : '';
+  $('#my-recipe-link').value = r ? r.link : '';
+  $('#my-recipe-delete').hidden = !r;
+  openDialog($('#my-recipe-dialog'));
+  if (!r) setTimeout(() => $('#my-recipe-title').focus(), 60);
+}
+
+actions['open-recipe'] = el => showRecipe({ id: el.dataset.recipeId });
+
+inits.push(function initRecipes() {
+  $('#recipe-search').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('#recipe-q').value.trim().slice(0, 60);
+    if (q) { $('#recipe-q').blur(); loadRecipes('search', q); }
+  });
+  document.addEventListener('click', e => {
+    const mode = e.target.closest('[data-recipe-mode]');
+    if (mode) { loadRecipes(mode.dataset.recipeMode, mode.dataset.value); return; }
+    const card = e.target.closest('.recipe-card');
+    if (card) showRecipe({ id: card.dataset.recipeId, extId: card.dataset.recipeExt });
+  });
+  $('#recipe-save').addEventListener('click', () => {
+    const saved = openRecipe.id ? recipeById(openRecipe.id) : savedRecipe(openRecipe.extId);
+    if (saved && saved.source === 'mine') { toast('Your own recipes stay in your box — use Edit to delete'); return; }
+    if (saved) {
+      state.recipes = state.recipes.filter(r => r !== saved);
+      openRecipe = { ...saved, id: '' };
+      toast('Removed from saved recipes');
+    } else {
+      openRecipe = keepRecipe(openRecipe);
+      toast('Saved to your recipes ♥');
+    }
+    commit();
+    fillRecipeDialog();
+  });
+  $('#recipe-plan-open').addEventListener('click', openPlanPicker);
+  $('#recipe-plan').addEventListener('click', e => {
+    const b = e.target.closest('[data-plan-slot]');
+    if (b) addToPlan($('#recipe-plan-day').value, b.dataset.planSlot);
+  });
+  $('#recipe-groceries').addEventListener('click', addToGroceries);
+  $('#recipe-edit').addEventListener('click', () => { const id = openRecipe.id; closeDialog($('#recipe-dialog')); openRecipeEditor(id); });
+
+  const form = $('#my-recipe-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#my-recipe-title').value.trim().slice(0, 120);
+    if (!title) { $('#my-recipe-title').focus(); return; }
+    const lines = v => v.split('\n').map(s => s.trim()).filter(Boolean);
+    const fields = {
+      title,
+      ingredients: lines($('#my-recipe-ingredients').value).slice(0, 60).map(s => ({ name: s.slice(0, 120), measure: '' })),
+      steps: lines($('#my-recipe-steps').value).slice(0, 60).map(s => s.slice(0, 1000)),
+      link: httpsOrEmpty($('#my-recipe-link').value),
+    };
+    const existing = form.dataset.id && recipeById(form.dataset.id);
+    if (existing) Object.assign(existing, fields);
+    else state.recipes.unshift({ id: uid(), source: 'mine', extId: '', category: '', area: '', image: '', video: '', ...fields, savedAt: Date.now() });
+    closeDialog($('#my-recipe-dialog'));
+    recipeMode = 'saved';
+    commit();
+    toast(existing ? 'Recipe updated' : 'Recipe added to your box');
+  });
+  $('#my-recipe-delete').addEventListener('click', () => {
+    const index = state.recipes.findIndex(r => r.id === form.dataset.id);
+    closeDialog($('#my-recipe-dialog'));
+    if (index < 0) return;
+    const [removed] = state.recipes.splice(index, 1);
+    commit();
+    toast('Recipe deleted', { label: 'Undo', run: () => { state.recipes.splice(index, 0, removed); commit(); } });
+  });
+});
 
 /* =========================================================
    Photos — banner, mood board and book covers.

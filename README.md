@@ -20,6 +20,10 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   weekly grid, with a streak for each.
 - **Goals** – title, target, deadline and progress. Add milestones and the progress bar
   updates itself as you tick them off (or use the ±10% buttons for goals without milestones).
+- **Recipes** – search thousands of recipes (from [TheMealDB](https://www.themealdb.com), free,
+  no key), browse by category or tap *Ideas*, and save favourites (♥) or add your own. From a
+  recipe: **add it to the meal plan** (it links from Home's meals card) or **add its ingredients
+  to groceries** (tasks in a *Groceries* bucket). Saved recipes work offline.
 - **Birthdays** – family and friends sorted by who's next, with how old they're turning (if you
   add the year) and a note for gift ideas. Upcoming birthdays also appear in Home's schedule.
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
