@@ -303,6 +303,7 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .recipe-status { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 10px; font-family: var(--serif); font-size: 1.15rem; }
 p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .recipe-credit { text-align: center; margin-top: 16px; }
+.recipe-tip { margin: -8px 0 10px; }
 .recipe-credit a { color: inherit; }
 .recipe-body { display: flex; flex-direction: column; gap: 12px; padding: 8px 20px calc(20px + var(--safe-b)); }
 .recipe-hero { width: 100%; max-height: 260px; object-fit: cover; border-radius: 14px; background: var(--surface-2); }

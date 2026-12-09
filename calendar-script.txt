@@ -1,4 +1,4 @@
-// Focus ⇄ Google Calendar
+// Focus ⇄ Google Calendar (and recipe links)
 // 1. Paste this whole file into a new project at script.google.com and save.
 // 2. Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone. Deploy.
 // 3. Paste the Web app URL into Focus → Settings → Google Calendar → Connect.
@@ -17,6 +17,7 @@ function doPost(e) {
     if (req.action === 'ping') return reply({ ok: true });
     if (req.action === 'pull') return reply(pull(req));
     if (req.action === 'push') return reply(push(req));
+    if (req.action === 'recipe') return reply(fetchRecipe(req));
     return reply({ error: 'unknown action' });
   } catch (err) {
     return reply({ error: String((err && err.message) || err) });
@@ -91,4 +92,40 @@ function push(req) {
 
 function saved(c, id) {
   return { id: id, updated: c.getEventById(id).getLastUpdated().toISOString() };
+}
+
+// Reads a recipe web page for Focus: returns the page's structured recipe
+// data (schema.org JSON-LD) and a few basic tags. Nothing is stored.
+function fetchRecipe(req) {
+  const url = String(req.url || '');
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) return { error: 'That doesn’t look like a web link.' };
+  const res = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true, followRedirects: true,
+    headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'en-US,en;q=0.9' },
+  });
+  const status = res.getResponseCode();
+  if (status >= 400) return { error: 'That website said no (error ' + status + '). Some sites block outside readers.' };
+  const html = res.getContentText().slice(0, 3000000);
+  const ld = [];
+  const re = /<script[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html)) && ld.length < 20) ld.push(m[1].slice(0, 300000));
+  return { ld: ld, meta: pageMeta(html) };
+}
+
+function pageMeta(html) {
+  const wanted = ['og:title', 'og:image', 'og:description', 'og:site_name', 'description'];
+  const meta = {};
+  (html.match(/<meta\b[^>]*>/gi) || []).forEach(function (tag) {
+    const attr = function (n) {
+      const r = new RegExp('\\b' + n + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i').exec(tag);
+      return r ? (r[1] !== undefined ? r[1] : r[2]) : null;
+    };
+    const key = (attr('property') || attr('name') || '').toLowerCase();
+    if (wanted.indexOf(key) >= 0 && !(key in meta)) meta[key] = (attr('content') || '').slice(0, 5000);
+  });
+  const t = /<title[^>]*>([^<]*)<\/title>/i.exec(html);
+  if (t) meta.title = t[1].slice(0, 300);
+  return meta;
+
 }

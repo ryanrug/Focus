@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -138,11 +138,12 @@
       <!-- RECIPES -->
       <section class="view" data-view="recipes" hidden>
         <form id="recipe-search" class="quick-add" role="search" autocomplete="off">
-          <input id="recipe-q" class="input" type="search" maxlength="60" placeholder="Search recipes — chicken, pasta, tacos…" aria-label="Search recipes" enterkeyhint="search">
+          <input id="recipe-q" class="input" type="search" maxlength="2000" placeholder="Search, or paste a recipe link" aria-label="Search recipes, or paste a recipe link to save it" enterkeyhint="search">
           <button class="btn btn-primary btn-square" type="submit" aria-label="Search">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           </button>
         </form>
+        <p class="hint recipe-tip">Tip: paste a link from any recipe site (or an Instagram post) and tap 🔍 to save it.</p>
         <div class="bucket-bar" id="recipe-cats" role="group" aria-label="Recipe lists"></div>
         <div id="recipe-results"></div>
         <p class="hint recipe-credit">Recipes from <a href="https://www.themealdb.com" target="_blank" rel="noopener">TheMealDB</a>.</p>
@@ -588,6 +589,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=20"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>

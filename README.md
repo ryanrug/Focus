@@ -24,6 +24,9 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   no key), browse by category or tap *Ideas*, and save favourites (♥) or add your own. From a
   recipe: **add it to the meal plan** (it links from Home's meals card) or **add its ingredients
   to groceries** (tasks in a *Groceries* bucket). Saved recipes work offline.
+  **Paste a link** from any recipe site (or an Instagram post) into the search box to save it as a
+  recipe. This goes through your Google Apps Script (the same one as Google Calendar), because
+  websites don't let other websites read their pages directly.
 - **Birthdays** – family and friends sorted by who's next, with how old they're turning (if you
   add the year) and a note for gift ideas. Upcoming birthdays also appear in Home's schedule.
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
