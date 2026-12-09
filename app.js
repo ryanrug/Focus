@@ -1368,7 +1368,7 @@ function exportData() {
 
 async function importData(file) {
   if (!file) return;
-  if (file.size > 5 * 1024 * 1024) { toast('That file is too large to be a Focus backup.'); return; }
+  if (file.size > 25 * 1024 * 1024) { toast('That file is too large to be a Focus backup.'); return; }
   let parsed;
   try {
     parsed = JSON.parse(await file.text());
