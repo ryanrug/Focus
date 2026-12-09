@@ -337,6 +337,23 @@ p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .recipe-links[hidden] { display: none; }
 .meal-recipe { padding: 0; min-height: 0; text-align: left; font-weight: 500; }
 
+/* ---------- Grocery list ---------- */
+.g-list { list-style: none; margin: 0; padding: 0; }
+.g-item { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.g-item + .g-item { border-top: 1px solid var(--border); }
+.g-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.g-name { overflow-wrap: anywhere; }
+.g-qty { color: var(--muted); font-size: .875rem; }
+.g-from { font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-item .check { margin-left: -12px; }
+.g-item.done .check > span { background: var(--good); border-color: var(--good); color: #fff; }
+.g-item.done .g-name { text-decoration: line-through; color: var(--muted); }
+.grocery-tools { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.grocery-tools[hidden] { display: none; }
+.home-groceries { margin: 0; overflow-wrap: anywhere; }
+.home-groceries strong { color: var(--accent); margin-right: 4px; }
+#recipe-shop-list small { color: var(--muted); }
+
 /* ---------- Birthdays ---------- */
 .bday-list { list-style: none; margin: 0; padding: 0; }
 .bday-list li + li { border-top: 1px solid var(--border); }

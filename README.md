@@ -23,10 +23,14 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
 - **Recipes** – search thousands of recipes (from [TheMealDB](https://www.themealdb.com), free,
   no key), browse by category or tap *Ideas*, and save favourites (♥) or add your own. From a
   recipe: **add it to the meal plan** (it links from Home's meals card) or **add its ingredients
-  to groceries** (tasks in a *Groceries* bucket). Saved recipes work offline.
+  to the grocery list** (untick what you already have). Saved recipes work offline.
   **Paste a link** from any recipe site (or an Instagram post) into the search box to save it as a
   recipe. This goes through your Google Apps Script (the same one as Google Calendar), because
   websites don't let other websites read their pages directly.
+- **Grocery list** – (Home or Recipes → *Grocery list*) items grouped by store section, added by
+  hand ("milk, 6 eggs, bread" adds three) or from recipes; matching items are combined
+  ("1 cup" + "1/2 cup" → "1 1/2 cups"). Tap an item to edit it, tick it into the cart, and
+  share or copy the list as text.
 - **Birthdays** – family and friends sorted by who's next, with how old they're turning (if you
   add the year) and a note for gift ideas. Upcoming birthdays also appear in Home's schedule.
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,

@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -71,6 +71,10 @@
             <div class="card">
               <div class="card-head"><h2>Today’s meals</h2><button class="link-btn" type="button" data-goto="meals">Plan week</button></div>
               <dl class="meal-list" id="meals-today"></dl>
+            </div>
+            <div class="card" id="home-groceries-card" hidden>
+              <div class="card-head"><h2>Grocery list</h2><button class="link-btn" type="button" data-goto="groceries">Open list</button></div>
+              <p class="home-groceries"><strong id="home-groceries-count"></strong> <span id="home-groceries"></span></p>
             </div>
             <div class="card" id="schedule-card">
               <div class="card-head"><h2>Schedule</h2><span class="subtle" id="cal-card-note"></span></div>
@@ -133,6 +137,22 @@
       <!-- BIRTHDAYS -->
       <section class="view" data-view="birthdays" hidden>
         <div id="birthday-list"></div>
+      </section>
+
+      <!-- GROCERY LIST (from Home and Recipes) -->
+      <section class="view" data-view="groceries" hidden>
+        <form id="grocery-add" class="quick-add" autocomplete="off">
+          <input id="grocery-input" class="input" type="text" maxlength="300" placeholder="Add items — e.g. milk, 6 eggs, bread" aria-label="Add grocery items" enterkeyhint="done">
+          <button class="btn btn-primary btn-square" type="submit" aria-label="Add">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </form>
+        <p class="eyebrow" id="grocery-count"></p>
+        <div id="grocery-list"></div>
+        <div class="grocery-tools" id="grocery-tools" hidden>
+          <button type="button" class="btn" id="grocery-share">Share or copy list</button>
+          <button type="button" class="btn btn-ghost btn-danger" id="grocery-clear-all">Clear all</button>
+        </div>
       </section>
 
       <!-- RECIPES -->
@@ -403,7 +423,7 @@
       <div class="recipe-actions">
         <button type="button" class="chip" id="recipe-save">♡ Save</button>
         <button type="button" class="chip" id="recipe-plan-open">📅 Add to meal plan</button>
-        <button type="button" class="chip" id="recipe-groceries">🛒 Add to groceries</button>
+        <button type="button" class="chip" id="recipe-groceries">🛒 Add to grocery list</button>
         <button type="button" class="chip" id="recipe-edit">✎ Edit</button>
       </div>
       <div class="recipe-plan card" id="recipe-plan" hidden>
@@ -413,6 +433,11 @@
           <button type="button" class="btn" data-plan-slot="lunch">Lunch</button>
           <button type="button" class="btn" data-plan-slot="dinner">Dinner</button>
         </div>
+      </div>
+      <div class="recipe-plan card" id="recipe-shop" hidden>
+        <p class="hint" style="margin:0">Untick anything you already have.</p>
+        <ul class="recipe-ingredients" id="recipe-shop-list"></ul>
+        <button type="button" class="btn btn-primary" id="recipe-shop-add">Add</button>
       </div>
       <h3 class="recipe-h">Ingredients</h3>
       <ul class="recipe-ingredients" id="recipe-ingredients"></ul>
@@ -449,6 +474,24 @@
       </label>
       <div class="sheet-actions">
         <button type="button" class="btn btn-ghost btn-danger" id="my-recipe-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Grocery item -->
+  <dialog id="grocery-dialog" class="sheet" aria-labelledby="grocery-dialog-title">
+    <form id="grocery-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="grocery-dialog-title">Edit item</h2>
+      <p class="hint" id="grocery-from" style="margin:-8px 0 0"></p>
+      <label class="field"><span>Item</span><input id="grocery-name" class="input" type="text" required maxlength="120"></label>
+      <label class="field"><span>Amount <span class="subtle">(optional)</span></span><input id="grocery-qty" class="input" type="text" maxlength="80" placeholder="e.g. 2 lbs, 1 bunch"></label>
+      <label class="field"><span>Store section</span><select id="grocery-section" class="input"></select></label>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="grocery-delete">Remove</button>
         <span class="spacer"></span>
         <button type="button" class="btn" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Save</button>
@@ -589,6 +632,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>

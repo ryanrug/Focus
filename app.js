@@ -17,12 +17,15 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 let storageAvailable = true;
 
+const GROCERY_SECTIONS = ['Produce', 'Meat & seafood', 'Dairy & eggs', 'Bakery', 'Pantry', 'Spices & oils', 'Frozen', 'Other'];
+
 function defaultState() {
   return {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [] },
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
+    groceries: [], // { id, name, qty, section, from, done, createdAt }
     mealRecipes: {}, // { 'YYYY-MM-DD|slot': recipeId } — planned meals that came from a recipe
     recipes: [], // saved recipes: { id, source: 'mealdb' | 'mine', extId, title, category, area, image, ingredients: [{ name, measure }], steps, link, video, savedAt }
     birthdays: [], // { id, name, month 1-12, day, year | null, note, createdAt }
@@ -154,6 +157,7 @@ function normalizeState(s) {
     out.settings.theme = s.settings.theme;
   }
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
+  if (s.settings && s.settings.groceriesMoved) out.settings.groceriesMoved = true;
   if (s.settings && Array.isArray(s.settings.mantras)) {
     out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
   }
@@ -185,6 +189,20 @@ function normalizeState(s) {
     for (const [key, id] of Object.entries(s.mealRecipes)) {
       if (/^\d{4}-\d{2}-\d{2}\|(breakfast|lunch|dinner)$/.test(key) && ids.has(id)) out.mealRecipes[key] = id;
     }
+  }
+  if (Array.isArray(s.groceries)) {
+    out.groceries = s.groceries
+      .filter(g => g && typeof g === 'object' && text(g.name, 120).trim())
+      .slice(0, 500)
+      .map(g => ({
+        id: text(g.id, 64) || uid(),
+        name: text(g.name, 120).trim(),
+        qty: text(g.qty, 80).trim(),
+        section: GROCERY_SECTIONS.includes(g.section) ? g.section : 'Other',
+        from: text(g.from, 200),
+        done: Boolean(g.done),
+        createdAt: timeOr(g.createdAt, Date.now()),
+      }));
   }
   if (Array.isArray(s.birthdays)) {
     out.birthdays = s.birthdays
@@ -1636,6 +1654,262 @@ inits.push(function initBirthdays() {
 });
 
 /* =========================================================
+   Grocery list — grouped by store section; fill it from recipes
+   or add items yourself. Separate from your to-dos.
+   ========================================================= */
+const SECTION_RULES = [ // first match wins, so the order matters
+  ['Frozen', /\bfrozen\b/],
+  ['Pantry', /\b(sun-?dried|broth|stock|canned|can of|tomato (paste|sauce)|marinara|salsa|peanut butter|almond butter|coconut milk|soy sauce|fish sauce|hot sauce|sriracha)\b/],
+  ['Spices & oils', /\b(salt|black pepper|white pepper|peppercorns?|cayenne|red pepper flakes|chil(i|e) (powder|flakes)|cumin|paprika|turmeric|cinnamon|nutmeg|oregano|thyme|garam masala|curry powder|spices?|seasoning|bay leaf|bay leaves|oil|vinegar|vanilla|baking (soda|powder)|garlic powder|onion powder)\b/],
+  ['Meat & seafood', /\b(chicken|beef|steak|pork|turkey|bacon|sausage|ham|lamb|salmon|shrimp|prawns?|fish|cod|halibut|tilapia|tuna|scallops?|chorizo|prosciutto|pancetta)\b/],
+  ['Dairy & eggs', /\b(milk|butter|cheese|cheddar|parmesan|parmigiano|feta|ricotta|mozzarella|goat cheese|cream|yogh?urt|eggs?|ghee)\b/],
+  ['Bakery', /\b(bread|buns?|tortillas?|pitas?|bagels?|rolls?|naan|baguette|croutons?|pie crusts?|puff pastry)\b/],
+  ['Produce', /\b(lettuce|romaine|spinach|kale|arugula|greens|cabbage|tomato(es)?|onions?|shallots?|garlic|scallions?|leeks?|potato(es)?|sweet potato(es)?|carrots?|celery|peppers?|jalape(n|ñ)os?|cucumbers?|zucchini|squash|broccoli|cauliflower|mushrooms?|avocados?|lemons?|limes?|oranges?|apples?|bananas?|berries|strawberries|blueberries|peach(es)?|pears?|grapes|corn|peas|asparagus|beets?|ginger|cilantro|parsley|basil|dill|mint|rosemary|chives|herbs|fruit|edamame|brussels sprouts|green beans)\b/],
+  ['Pantry', /\b(flour|sugar|rice|pasta|spaghetti|penne|orzo|noodles|quinoa|oats|beans|lentils|chickpeas|honey|maple|syrup|tahini|nuts|almonds|walnuts|pecans|cashews|peanuts|seeds|raisins|chocolate|cocoa|crackers|cereal|breadcrumbs|panko|cornstarch|yeast|mustard|mayo|mayonnaise|ketchup|jam)\b/],
+];
+const STAPLES = /^(salt|kosher salt|sea salt|black pepper|pepper|salt and pepper|water|ice|olive oil|extra virgin olive oil|vegetable oil|cooking spray)\b/i;
+
+const sectionFor = name => (SECTION_RULES.find(([, re]) => re.test(name.toLowerCase())) || ['Other'])[0];
+const groceryKey = name => name.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim().replace(/(es|s)$/, '');
+
+/* "1 1/2 lbs chicken breast" → { qty: '1 1/2 lbs', name: 'chicken breast' } */
+const QTY_RE = /^((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?|[½⅓⅔¼¾⅛]|a|an|one|two|three|four)(?:\s*(?:-|–|to)\s*(?:\d+\/\d+|\d+(?:\.\d+)?))?\s*(?:\([^)]*\)\s*)?(cups?|c\.|tablespoons?|tbsps?\.?|tbs\.?|teaspoons?|tsps?\.?|lbs?\.?|pounds?|oz\.?|ounces?|grams?|g|kg|ml|l|liters?|litres?|cloves?|cans?|jars?|packages?|pkgs?\.?|bunch(?:es)?|heads?|pinch(?:es)?|dash(?:es)?|slices?|sticks?|sprigs?|handfuls?|stalks?|pieces?|sheets?|fillets?|breasts?|bags?|boxes?|containers?)?\.?\s+(?:(?:large|medium|small|whole|heaping|scant)\s+)?(?:of\s+)?(.+)$/i;
+/* Drop cooking notes: "garlic, minced" → "garlic"; "salt, to taste" → "salt". */
+const groceryName = s => s.replace(/\s*\((?:optional|divided|for serving|about [^)]*)\)\s*/gi, ' ').split(/,\s*|\s+(?:to taste|for (?:serving|garnish)|plus more\b)/i)[0].replace(/\s+/g, ' ').trim() || s.trim();
+function splitIngredient(line, measure = '') {
+  const clean = line.replace(/\s+/g, ' ').trim();
+  if (measure) return { qty: measure.trim().slice(0, 40), name: groceryName(clean).slice(0, 120) };
+  const m = QTY_RE.exec(clean);
+  if (!m) return { qty: '', name: groceryName(clean).slice(0, 120) };
+  const qty = /^(a|an)$/i.test(m[1]) && !m[2] ? '' : clean.slice(0, clean.length - m[3].length).trim().replace(/\s+of$/i, '');
+  return { qty: qty.slice(0, 40), name: groceryName(m[3]).slice(0, 120) };
+}
+
+/* "1 cup" + "1/2 cup" → "1 1/2 cups"; amounts in different units are kept side by side. */
+const FRACTIONS = { '½': 0.5, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 0.25, '¾': 0.75, '⅛': 0.125 };
+function parseAmount(s) {
+  const m = /^((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?|[½⅓⅔¼¾⅛])\s*([a-z]*)\.?$/i.exec(s.trim());
+  if (!m) return null;
+  const n = m[1] in FRACTIONS ? FRACTIONS[m[1]] : m[1].split(/\s+/).reduce((sum, part) => {
+    const [a, b] = part.split('/').map(Number);
+    return sum + (b ? a / b : a);
+  }, 0);
+  return { n, unit: m[2].toLowerCase().replace(/(ch|sh|x|ss)es$/, '$1').replace(/(?<!s)s$/, '') };
+}
+function formatAmount(n, unit) {
+  const whole = Math.floor(n + 1e-9);
+  const rest = n - whole;
+  const frac = [[0.125, '1/8'], [0.25, '1/4'], [1 / 3, '1/3'], [0.5, '1/2'], [2 / 3, '2/3'], [0.75, '3/4']].find(([v]) => Math.abs(v - rest) < 0.02);
+  const num = rest < 0.02 ? String(whole) : frac ? `${whole ? whole + ' ' : ''}${frac[1]}` : String(Math.round(n * 100) / 100);
+  if (!unit) return num;
+  const plural = n <= 1 || /^(oz|g|kg|ml|l|tsp|tbsp|c)$/.test(unit) ? unit : /(ch|sh|x|ss)$/.test(unit) ? unit + 'es' : unit + 's';
+  return `${num} ${plural}`;
+}
+function mergeQty(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const add = parseAmount(b);
+  const parts = a.split(' + ');
+  if (add) {
+    for (let i = 0; i < parts.length; i++) {
+      const have = parseAmount(parts[i]);
+      if (have && have.unit === add.unit) { parts[i] = formatAmount(have.n + add.n, add.unit); return parts.join(' + '); }
+    }
+  }
+  return [...parts, b].join(' + ');
+}
+
+/* Add an item, or add to the quantity of one already on the list. Returns 'added' | 'merged'. */
+function putGrocery({ name, qty = '', section = '', from = '' }) {
+  const key = groceryKey(name);
+  const same = state.groceries.find(g => !g.done && groceryKey(g.name) === key);
+  if (same) {
+    if (qty) same.qty = mergeQty(same.qty, qty).slice(0, 80);
+    if (from && !same.from.split(', ').includes(from)) same.from = (same.from ? `${same.from}, ${from}` : from).slice(0, 200);
+    return 'merged';
+  }
+  name = name.charAt(0).toUpperCase() + name.slice(1);
+  state.groceries.push({ id: uid(), name: name.slice(0, 120), qty: qty.slice(0, 80), section: section || sectionFor(name), from: from.slice(0, 200), done: false, createdAt: Date.now() });
+  return 'added';
+}
+
+function groceryRow(g) {
+  return `<li class="g-item${g.done ? ' done' : ''}">
+    <button type="button" class="check" data-action="toggle-grocery" data-id="${esc(g.id)}" aria-pressed="${g.done}" aria-label="${g.done ? 'Put back on the list' : 'In the cart'}: ${esc(g.name)}"><span>${ICON.check}</span></button>
+    <button type="button" class="g-main" data-action="edit-grocery" data-id="${esc(g.id)}">
+      <span class="g-name">${esc(g.name)}${g.qty ? ` <span class="g-qty">${esc(g.qty)}</span>` : ''}</span>
+      ${g.from ? `<span class="g-from">${esc(g.from)}</span>` : ''}
+    </button></li>`;
+}
+
+function renderGroceries() {
+  const open = state.groceries.filter(g => !g.done);
+  const done = state.groceries.filter(g => g.done);
+  $('#grocery-count').textContent = state.groceries.length ? `${plural(open.length, 'item')} to buy${done.length ? ` · ${done.length} in the cart` : ''}` : '';
+  let html = '';
+  if (!state.groceries.length) {
+    html = `<div class="card"><ul class="task-list">${emptyRow('Your grocery list is empty', 'Add items above, or open a recipe and tap 🛒 Add to grocery list.')}</ul></div>`;
+  }
+  for (const section of GROCERY_SECTIONS) {
+    const items = open.filter(g => g.section === section).sort((a, b) => a.name.localeCompare(b.name));
+    if (items.length) html += `<div class="card"><h2>${esc(section)}</h2><ul class="g-list">${items.map(groceryRow).join('')}</ul></div>`;
+  }
+  if (done.length) {
+    html += `<div class="card g-cart"><div class="card-head"><h2>In the cart</h2><button type="button" class="link-btn" data-action="clear-cart">Clear</button></div><ul class="g-list">${done.map(groceryRow).join('')}</ul></div>`;
+  }
+  $('#grocery-list').innerHTML = html;
+  $('#grocery-tools').hidden = !state.groceries.length;
+}
+
+views.groceries = { title: 'Grocery list', render: renderGroceries, tab: 'recipes' };
+
+/* Home card */
+function renderHomeGroceries() {
+  const open = state.groceries.filter(g => !g.done);
+  $('#home-groceries-card').hidden = !open.length;
+  if (!open.length) return;
+  $('#home-groceries-count').textContent = `${open.length} to buy`;
+  $('#home-groceries').textContent = open.slice(0, 6).map(g => g.name).join(' · ') + (open.length > 6 ? ` · +${open.length - 6} more` : '');
+}
+homeCards.push(renderHomeGroceries);
+
+actions['toggle-grocery'] = el => {
+  const g = state.groceries.find(x => x.id === el.dataset.id);
+  if (!g) return;
+  g.done = !g.done;
+  commit();
+};
+actions['clear-cart'] = () => {
+  const removed = state.groceries.filter(g => g.done);
+  state.groceries = state.groceries.filter(g => !g.done);
+  commit();
+  toast(`Cleared ${plural(removed.length, 'item')}`, { label: 'Undo', run: () => { state.groceries.push(...removed); commit(); } });
+};
+actions['edit-grocery'] = el => openGroceryDialog(el.dataset.id);
+
+function openGroceryDialog(id) {
+  const g = state.groceries.find(x => x.id === id);
+  if (!g) return;
+  const form = $('#grocery-form');
+  form.dataset.id = g.id;
+  $('#grocery-name').value = g.name;
+  $('#grocery-qty').value = g.qty;
+  $('#grocery-section').value = g.section;
+  $('#grocery-from').textContent = g.from ? `For ${g.from}` : '';
+  openDialog($('#grocery-dialog'));
+}
+
+function groceryText() {
+  const open = state.groceries.filter(g => !g.done);
+  return GROCERY_SECTIONS.map(section => {
+    const items = open.filter(g => g.section === section);
+    return items.length ? `${section.toUpperCase()}\n${items.map(g => `☐ ${g.name}${g.qty ? ` (${g.qty})` : ''}`).join('\n')}` : '';
+  }).filter(Boolean).join('\n\n');
+}
+
+/* --- From a recipe: choose which ingredients you need --- */
+function openShopPicker() {
+  const r = openRecipe;
+  if (!r.ingredients.length) { toast('This recipe has no ingredients listed'); return; }
+  $('#recipe-plan').hidden = true;
+  $('#recipe-shop-list').innerHTML = r.ingredients.map((i, n) => {
+    const { qty, name } = splitIngredient(i.name, i.measure);
+    const onList = state.groceries.some(g => !g.done && groceryKey(g.name) === groceryKey(name));
+    return `<li><label><input type="checkbox" data-n="${n}" ${STAPLES.test(name) ? '' : 'checked'}><span>${qty ? `<b>${esc(qty)}</b> ` : ''}${esc(name)}${onList ? ' <small>· already on list</small>' : ''}</span></label></li>`;
+  }).join('');
+  updateShopButton();
+  $('#recipe-shop').hidden = false;
+  $('#recipe-shop').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function updateShopButton() {
+  const n = $$('#recipe-shop-list input:checked').length;
+  $('#recipe-shop-add').textContent = n ? `Add ${plural(n, 'item')}` : 'Pick items';
+  $('#recipe-shop-add').disabled = !n;
+}
+function addPickedToGroceries() {
+  const r = openRecipe;
+  const before = JSON.stringify(state.groceries);
+  let added = 0, merged = 0;
+  for (const box of $$('#recipe-shop-list input:checked')) {
+    const i = r.ingredients[Number(box.dataset.n)];
+    if (!i) continue;
+    const { qty, name } = splitIngredient(i.name, i.measure);
+    if (putGrocery({ name, qty, from: r.title }) === 'added') added++; else merged++;
+  }
+  commit();
+  $('#recipe-shop').hidden = true;
+  toast(`${plural(added + merged, 'item')} on your grocery list${merged ? ` (${merged} combined)` : ''}`, {
+    label: 'Undo', run: () => { state.groceries = JSON.parse(before); commit(); },
+  });
+}
+
+/* Older versions put ingredients into a "Groceries" task bucket: move those over once. */
+function migrateGroceryTasks() {
+  const bucket = state.buckets.find(b => b.name.toLowerCase() === 'groceries');
+  if (!bucket || state.settings.groceriesMoved) return;
+  for (const t of state.tasks.filter(x => x.bucket === bucket.id && !x.done)) {
+    const m = /^(.*?)(?: \(([^)]*)\))?$/.exec(t.title);
+    putGrocery({ name: m[1], qty: m[2] || '', from: (t.notes || '').replace(/^For /, '') });
+  }
+  state.tasks = state.tasks.filter(x => x.bucket !== bucket.id);
+  state.buckets = state.buckets.filter(b => b.id !== bucket.id);
+  state.settings.groceriesMoved = true;
+  saveState();
+}
+
+inits.push(function initGroceries() {
+  migrateGroceryTasks();
+  $('#grocery-section').innerHTML = GROCERY_SECTIONS.map(s => `<option>${esc(s)}</option>`).join('');
+  $('#grocery-add').addEventListener('submit', e => {
+    e.preventDefault();
+    const raw = $('#grocery-input').value.trim();
+    if (!raw) return;
+    let n = 0;
+    for (const part of raw.split(/\s*[,\n]\s*/).filter(Boolean)) { // "milk, eggs, bread" adds three
+      const { qty, name } = splitIngredient(part);
+      putGrocery({ name, qty }); n++;
+    }
+    $('#grocery-input').value = '';
+    commit();
+    if (n > 1) toast(`Added ${n} items`);
+  });
+  $('#grocery-share').addEventListener('click', async () => {
+    const text = groceryText();
+    if (!text) { toast('Nothing left to buy'); return; }
+    if (navigator.share) { try { await navigator.share({ title: 'Grocery list', text }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(text); toast('List copied — paste it into a text or note'); } catch { toast('Couldn’t copy the list on this device'); }
+  });
+  $('#grocery-clear-all').addEventListener('click', () => {
+    if (!state.groceries.length || !confirm('Clear the whole grocery list?')) return;
+    const before = state.groceries;
+    state.groceries = [];
+    commit();
+    toast('List cleared', { label: 'Undo', run: () => { state.groceries = before; commit(); } });
+  });
+  const form = $('#grocery-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const g = state.groceries.find(x => x.id === form.dataset.id);
+    const name = $('#grocery-name').value.trim().slice(0, 120);
+    if (!g) { closeDialog($('#grocery-dialog')); return; }
+    if (!name) { $('#grocery-name').focus(); return; }
+    Object.assign(g, { name, qty: $('#grocery-qty').value.trim().slice(0, 80), section: $('#grocery-section').value });
+    closeDialog($('#grocery-dialog'));
+    commit();
+  });
+  $('#grocery-delete').addEventListener('click', () => {
+    const index = state.groceries.findIndex(x => x.id === form.dataset.id);
+    closeDialog($('#grocery-dialog'));
+    if (index < 0) return;
+    const [removed] = state.groceries.splice(index, 1);
+    commit();
+    toast('Item removed', { label: 'Undo', run: () => { state.groceries.splice(index, 0, removed); commit(); } });
+  });
+  $('#recipe-shop-list').addEventListener('change', updateShopButton);
+  $('#recipe-shop-add').addEventListener('click', addPickedToGroceries);
+});
+
+/* =========================================================
    Meals — today's meals on Home, a weekly planner
    ========================================================= */
 const MEAL_SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
@@ -1756,7 +2030,7 @@ function openMealPhoto(key) {
 /* =========================================================
    Recipes — find recipes (TheMealDB, free, no key), save favourites,
    add your own, put them on the meal plan and send ingredients to
-   a "Groceries" task bucket.
+   the grocery list.
    ========================================================= */
 const MEALDB = 'https://www.themealdb.com/api/json/v1/1/';
 const RECIPE_CATEGORIES = ['Chicken', 'Beef', 'Seafood', 'Vegetarian', 'Pasta', 'Breakfast', 'Dessert', 'Side'];
@@ -1842,7 +2116,8 @@ function renderRecipes() {
     const on = recipeMode === mode && (mode !== 'category' || recipeQuery === value);
     return `<button type="button" class="chip bucket-chip${on ? ' on' : ''}" data-recipe-mode="${mode}" data-value="${esc(value)}" aria-pressed="${on}">${label}</button>`;
   };
-  $('#recipe-cats').innerHTML = [chip('saved', '', `♥ Saved${state.recipes.length ? ` <span class="count">${state.recipes.length}</span>` : ''}`), chip('picks', '', '✦ Picks for you'), chip('random', '', '✨ Ideas'),
+  const toBuy = state.groceries.filter(g => !g.done).length;
+  $('#recipe-cats').innerHTML = [`<button type="button" class="chip bucket-chip" data-goto="groceries">🛒 Grocery list${toBuy ? ` <span class="count">${toBuy}</span>` : ''}</button>`, chip('saved', '', `♥ Saved${state.recipes.length ? ` <span class="count">${state.recipes.length}</span>` : ''}`), chip('picks', '', '✦ Picks for you'), chip('random', '', '✨ Ideas'),
     ...RECIPE_CATEGORIES.map(c => chip('category', c, esc(c)))].join('');
   const out = $('#recipe-results');
   if (recipeMode === 'saved') {
@@ -1887,6 +2162,7 @@ async function showRecipe({ id, extId }) {
   openRecipe = r;
   fillRecipeDialog();
   $('#recipe-plan').hidden = true;
+  $('#recipe-shop').hidden = true;
   openDialog($('#recipe-dialog'));
   $('#recipe-dialog').scrollTop = 0;
 }
@@ -1923,6 +2199,7 @@ function keepRecipe(r) {
 
 function openPlanPicker() {
   const today = todayStr();
+  $('#recipe-shop').hidden = true;
   $('#recipe-plan-day').innerHTML = Array.from({ length: 14 }, (_, i) => addDays(today, i))
     .map(d => `<option value="${d}">${esc(relDay(d) === 'Today' || relDay(d) === 'Tomorrow' ? `${relDay(d)} · ${formatDate(d, { weekday: 'long' })}` : formatDate(d, { weekday: 'long', day: 'numeric', month: 'short' }))}</option>`).join('');
   $('#recipe-plan').hidden = false;
@@ -1939,31 +2216,6 @@ function addToPlan(day, slot) {
   $('#recipe-plan').hidden = true;
   const label = MEAL_SLOTS.find(([s]) => s === slot)[1].toLowerCase();
   toast(`Added to ${relDay(day) === 'Today' || relDay(day) === 'Tomorrow' ? relDay(day).toLowerCase() : formatDate(day, { weekday: 'long' })}’s ${label}`);
-}
-
-function addToGroceries() {
-  const r = openRecipe;
-  if (!r.ingredients.length) { toast('This recipe has no ingredients listed'); return; }
-  let bucket = state.buckets.find(b => b.name.toLowerCase() === 'groceries');
-  const newBucket = !bucket;
-  if (newBucket) { bucket = { id: uid(), name: 'Groceries', createdAt: Date.now() }; state.buckets.push(bucket); }
-  const have = new Set(state.tasks.filter(t => !t.done && t.bucket === bucket.id).map(t => t.title.toLowerCase()));
-  const added = [];
-  for (const i of r.ingredients) {
-    const title = `${i.name}${i.measure ? ` (${i.measure})` : ''}`.slice(0, 200);
-    if (have.has(title.toLowerCase())) continue;
-    have.add(title.toLowerCase());
-    const t = normalizeTask({ id: uid(), title, priority: 'low', due: null, notes: `For ${r.title}`, bucket: bucket.id, createdAt: Date.now(), updatedAt: Date.now() });
-    state.tasks.push(t); added.push(t.id);
-  }
-  commit();
-  toast(added.length ? `${plural(added.length, 'ingredient')} added to Groceries` : 'Already on your Groceries list', added.length ? {
-    label: 'Undo', run: () => {
-      state.tasks = state.tasks.filter(t => !added.includes(t.id));
-      if (newBucket && !state.tasks.some(t => t.bucket === bucket.id)) state.buckets = state.buckets.filter(b => b.id !== bucket.id);
-      commit();
-    },
-  } : undefined);
 }
 
 /* --- Import a recipe from a link (any site), through your Google Apps Script --- */
@@ -2182,7 +2434,7 @@ inits.push(function initRecipes() {
     const b = e.target.closest('[data-plan-slot]');
     if (b) addToPlan($('#recipe-plan-day').value, b.dataset.planSlot);
   });
-  $('#recipe-groceries').addEventListener('click', addToGroceries);
+  $('#recipe-groceries').addEventListener('click', openShopPicker);
   $('#recipe-edit').addEventListener('click', () => { const id = openRecipe.id; closeDialog($('#recipe-dialog')); openRecipeEditor(id); });
 
   const form = $('#my-recipe-form');
