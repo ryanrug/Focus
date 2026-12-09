@@ -23,6 +23,7 @@ function defaultState() {
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
+    birthdays: [], // { id, name, month 1-12, day, year | null, note, createdAt }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
@@ -153,6 +154,23 @@ function normalizeState(s) {
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   if (s.settings && Array.isArray(s.settings.mantras)) {
     out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
+  }
+  if (Array.isArray(s.birthdays)) {
+    out.birthdays = s.birthdays
+      .filter(b => b && typeof b === 'object' && text(b.name, 60).trim())
+      .map(b => {
+        const month = clamp(Math.round(Number(b.month)) || 1, 1, 12);
+        const year = Number.isInteger(b.year) && b.year >= 1900 && b.year <= 2100 ? b.year : null;
+        return {
+          id: text(b.id, 64) || uid(),
+          name: text(b.name, 60).trim(),
+          month,
+          day: clamp(Math.round(Number(b.day)) || 1, 1, new Date(2000, month, 0).getDate()),
+          year,
+          note: text(b.note, 200).trim(),
+          createdAt: timeOr(b.createdAt, Date.now()),
+        };
+      }).slice(0, 500);
   }
   if (Array.isArray(s.habits)) {
     out.habits = s.habits
@@ -1481,6 +1499,112 @@ inits.push(function initHabits() {
 });
 
 /* =========================================================
+   Birthdays — sorted by who's next; also shown in Home's schedule
+   ========================================================= */
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString([], { month: 'long' }));
+
+/* The date of b's birthday in a given year (29 Feb → 28 Feb in other years). */
+function birthdayIn(b, year) {
+  const last = new Date(year, b.month, 0).getDate();
+  return toDateStr(new Date(year, b.month - 1, Math.min(b.day, last)));
+}
+function nextBirthday(b, today = todayStr()) {
+  const year = parseDate(today).getFullYear();
+  const thisYear = birthdayIn(b, year);
+  return thisYear >= today ? thisYear : birthdayIn(b, year + 1);
+}
+const turning = (b, date) => (b.year ? parseDate(date).getFullYear() - b.year : null);
+const birthdaysOn = day => state.birthdays.filter(b => birthdayIn(b, parseDate(day).getFullYear()) === day);
+
+function birthdayLine(b, date) {
+  const n = turning(b, date);
+  return `${b.name}’s birthday${n > 0 ? ` (${n})` : ''}`;
+}
+
+function renderBirthdays() {
+  const today = todayStr();
+  if (!state.birthdays.length) {
+    $('#birthday-list').innerHTML = `<div class="card"><ul class="task-list">${emptyRow('Never miss a birthday', 'Tap + to add family and friends. Upcoming birthdays also show in your schedule on Home.')}</ul></div>`;
+    return;
+  }
+  const list = state.birthdays.map(b => ({ b, date: nextBirthday(b, today) })).sort((x, y) => x.date.localeCompare(y.date) || x.b.name.localeCompare(y.b.name));
+  let month = '';
+  let html = '';
+  for (const { b, date } of list) {
+    const d = parseDate(date);
+    const label = `${MONTHS[d.getMonth()]}${d.getFullYear() !== parseDate(today).getFullYear() ? ` ${d.getFullYear()}` : ''}`;
+    if (label !== month) { html += `${month ? '</ul></div>' : ''}<div class="card"><h2>${esc(label)}</h2><ul class="bday-list">`; month = label; }
+    const days = daysBetween(today, date);
+    const when = days === 0 ? 'Today! 🎂' : days === 1 ? 'Tomorrow' : `in ${days} days`;
+    const n = turning(b, date);
+    html += `<li><button type="button" class="bday${days === 0 ? ' today' : days <= 7 ? ' soon' : ''}" data-action="edit-birthday" data-id="${esc(b.id)}">
+      <span class="bday-date"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString([], { month: 'short' }))}</span></span>
+      <span class="bday-main"><span class="bday-name">${esc(b.name)}</span>
+        <span class="subtle">${esc([n > 0 ? `Turns ${n}` : '', b.note].filter(Boolean).join(' · '))}</span></span>
+      <span class="bday-when">${esc(when)}</span>
+    </button></li>`;
+  }
+  $('#birthday-list').innerHTML = html + '</ul></div>';
+}
+
+views.birthdays = {
+  title: 'Birthdays',
+  render: renderBirthdays,
+  fab: { label: 'Add birthday', run: () => openBirthdayDialog() },
+};
+actions['edit-birthday'] = el => openBirthdayDialog(el.dataset.id);
+
+/* --- Birthday editor --- */
+function openBirthdayDialog(id) {
+  const b = id ? state.birthdays.find(x => x.id === id) : null;
+  const form = $('#birthday-form');
+  form.reset();
+  form.dataset.id = b ? b.id : '';
+  $('#birthday-dialog-title').textContent = b ? 'Edit birthday' : 'New birthday';
+  $('#bday-name').value = b ? b.name : '';
+  $('#bday-month').value = b ? String(b.month) : '';
+  $('#bday-day').value = b ? String(b.day) : '';
+  $('#bday-year').value = b && b.year ? String(b.year) : '';
+  $('#bday-note').value = b ? b.note : '';
+  $('#birthday-delete').hidden = !b;
+  openDialog($('#birthday-dialog'));
+  if (!b) setTimeout(() => $('#bday-name').focus(), 60);
+}
+
+inits.push(function initBirthdays() {
+  $('#bday-month').innerHTML = '<option value="" disabled>Month</option>' + MONTHS.map((m, i) => `<option value="${i + 1}">${esc(m)}</option>`).join('');
+  $('#bday-day').innerHTML = '<option value="" disabled>Day</option>' + Array.from({ length: 31 }, (_, i) => `<option>${i + 1}</option>`).join('');
+  const form = $('#birthday-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#bday-name').value.trim().slice(0, 60);
+    const month = Number($('#bday-month').value);
+    const day = Number($('#bday-day').value);
+    const yearText = $('#bday-year').value.trim();
+    const year = yearText ? Number(yearText) : null;
+    if (!name) { $('#bday-name').focus(); return; }
+    if (!month || !day) { toast('Pick the month and day'); return; }
+    if (day > new Date(2000, month, 0).getDate()) { toast(`${MONTHS[month - 1]} doesn’t have ${day} days`); return; }
+    if (year !== null && !(Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear())) { toast('That year doesn’t look right — or leave it empty'); return; }
+    const fields = { name, month, day, year, note: $('#bday-note').value.trim().slice(0, 200) };
+    const existing = form.dataset.id && state.birthdays.find(x => x.id === form.dataset.id);
+    if (existing) Object.assign(existing, fields);
+    else state.birthdays.push({ id: uid(), ...fields, createdAt: Date.now() });
+    closeDialog($('#birthday-dialog'));
+    commit();
+    toast(existing ? 'Birthday updated' : 'Birthday added 🎂');
+  });
+  $('#birthday-delete').addEventListener('click', () => {
+    const index = state.birthdays.findIndex(x => x.id === form.dataset.id);
+    closeDialog($('#birthday-dialog'));
+    if (index < 0) return;
+    const [removed] = state.birthdays.splice(index, 1);
+    commit();
+    toast('Birthday deleted', { label: 'Undo', run: () => { state.birthdays.splice(index, 0, removed); commit(); } });
+  });
+});
+
+/* =========================================================
    Meals — today's meals on Home, a weekly planner
    ========================================================= */
 const MEAL_SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
@@ -2183,9 +2307,10 @@ function timeAgo(ms) {
 /* Calendar events plus open tasks due that day. */
 function agendaFor(day) {
   const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
+  const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
   const tasks = sortTasks(state.tasks.filter(t => !t.done && t.due === day))
     .map(t => ({ when: 'To-do', title: t.title, kind: 'task' }));
-  return [...events, ...tasks];
+  return [...birthdays, ...events, ...tasks];
 }
 
 const agendaRow = item => `<li><div class="event ${item.kind}"><span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}</span></div></li>`;

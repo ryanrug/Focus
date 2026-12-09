@@ -20,6 +20,8 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   weekly grid, with a streak for each.
 - **Goals** – title, target, deadline and progress. Add milestones and the progress bar
   updates itself as you tick them off (or use the ±10% buttons for goals without milestones).
+- **Birthdays** – family and friends sorted by who's next, with how old they're turning (if you
+  add the year) and a note for gift ideas. Upcoming birthdays also appear in Home's schedule.
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
   and your streak.
 - **Meal planner** – breakfast, lunch and dinner for each day, with an optional photo of each (Home → *Plan week*),

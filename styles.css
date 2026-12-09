@@ -288,6 +288,29 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .done-section[open] summary::before { transform: rotate(90deg); }
 .done-section .task-list { margin-top: 4px; }
 
+/* ---------- Birthdays ---------- */
+.bday-list { list-style: none; margin: 0; padding: 0; }
+.bday-list li + li { border-top: 1px solid var(--border); }
+.bday {
+  width: 100%; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.bday-date {
+  flex: none; width: 48px; height: 48px; border-radius: 12px; background: var(--surface-2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
+}
+.bday-date b { font-family: var(--serif); font-size: 1.25rem; font-weight: 500; }
+.bday-date span { font-size: .6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bday.today .bday-date { background: var(--rose); color: #fff; }
+.bday.today .bday-date span { color: #fff; }
+.bday-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bday-name { font-weight: 600; overflow-wrap: anywhere; }
+.bday-main .subtle:empty { display: none; }
+.bday-when { flex: none; font-size: .8125rem; color: var(--muted); }
+.bday.soon .bday-when, .bday.today .bday-when { color: var(--accent); font-weight: 600; }
+.bday-fields { display: grid; grid-template-columns: 1.6fr 1fr 1.1fr; gap: 8px; }
+.event.birthday .event-title { font-weight: 600; }
+
 /* ---------- Buckets ---------- */
 .bucket-bar {
   display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 12px; padding: 2px 16px;
@@ -623,7 +646,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   background: var(--surface); border-top: 1px solid var(--border);
   padding-bottom: var(--safe-b);
 }
-.tabbar-inner { max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); }
+.tabbar-inner { max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); }
 .tab {
   height: var(--tab-h);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
