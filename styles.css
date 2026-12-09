@@ -337,6 +337,49 @@ p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .recipe-links[hidden] { display: none; }
 .meal-recipe { padding: 0; min-height: 0; text-align: left; font-weight: 500; }
 
+/* ---------- Toddler ---------- */
+.kid-plans { list-style: none; margin: 0; padding: 0; }
+.kid-plan { display: flex; align-items: center; gap: 6px; min-height: 48px; }
+.kid-plan + .kid-plan { border-top: 1px solid var(--border); }
+.kid-plan .check { margin-left: -12px; }
+.kid-plan.done .check > span { background: var(--good); border-color: var(--good); color: #fff; }
+.kid-plan-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kid-plan-title small { display: block; font-size: .75rem; color: var(--muted); }
+.kid-plan.done .kid-plan-title { text-decoration: line-through; color: var(--muted); }
+.kid-suggest { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
+.kid-suggest > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kid-suggest-label { font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.kid-suggest strong { font-family: var(--serif); font-size: 1.2rem; font-weight: 500; }
+.kid-suggest-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.kid-emoji { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); display: grid; place-items: center; font-size: 1.3rem; }
+.kid-week { list-style: none; margin: 0; padding: 0; }
+.kid-day { padding: 6px 0; }
+.kid-day + .kid-day { border-top: 1px solid var(--border); }
+.kid-day-head { display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-weight: 500; }
+.kid-day-head .link-btn { min-height: 40px; padding: 0 0 0 12px; display: inline-flex; align-items: center; }
+.kid-ideas { list-style: none; margin: 0; padding: 0; }
+.kid-idea { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.kid-idea + .kid-idea { border-top: 1px solid var(--border); }
+.kid-idea-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; padding: 4px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kid-idea-main > span:last-child, .kid-starter-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.kid-idea-title { font-weight: 600; overflow-wrap: anywhere; }
+.kid-idea .subtle { font-size: .8125rem; }
+.kid-fav { color: var(--muted); font-size: 1.2rem; }
+.kid-fav.on { color: var(--rose); }
+.kid-idea .chip { flex: none; min-height: 36px; }
+.kid-starters summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.kid-starters summary::-webkit-details-marker { display: none; }
+.kid-starters summary h2 { margin: 0; }
+.kid-starters summary h2::after { content: " ›"; }
+.kid-starters[open] summary h2::after { content: " ⌄"; }
+.kid-starters[hidden] { display: none; }
+.more-list { padding: 4px 16px; }
+.more-item { width: 100%; display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; min-height: 56px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.more-item + .more-item { border-top: 1px solid var(--border); }
+.more-item > span:first-child { font-size: 1.25rem; }
+.more-item > span:nth-child(2) { font-weight: 500; }
+.more-item small { color: var(--muted); font-size: .8125rem; }
+
 /* ---------- Grocery list ---------- */
 .g-list { list-style: none; margin: 0; padding: 0; }
 .g-item { display: flex; align-items: center; gap: 10px; min-height: 48px; }
@@ -588,6 +631,7 @@ p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .weather-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .weather-label { font-weight: 600; font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .weather-place { font-size: .8125rem; color: var(--muted); }
+.weather-when { font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
 .weather-range { display: flex; flex-direction: column; align-items: flex-end; font-size: .8125rem; color: var(--muted); white-space: nowrap; }
 
 /* ---------- Home: hero, greeting, affirmation ---------- */

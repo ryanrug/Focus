@@ -6,7 +6,7 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
 
 ## Features
 
-- **Home** – the weather in Linwood, NJ (from [Open-Meteo](https://open-meteo.com), free, no
+- **Home** – the weather in Linwood, NJ (tomorrow's forecast from 8 pm) (from [Open-Meteo](https://open-meteo.com), free, no
   key; change `WEATHER_PLACE` in `app.js` for another town), a daily quote over your own banner
   photo, a personal greeting, your *Top 3* for today, quick-add, your **schedule** (today,
   tomorrow, and a week at a glance of your timed appointments), daily habits, today's
@@ -31,6 +31,11 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   hand ("milk, 6 eggs, bread" adds three) or from recipes; matching items are combined
   ("1 cup" + "1/2 cup" → "1 1/2 cups"). Tap an item to edit it, tick it into the cart, and
   share or copy the list as text.
+- **Toddler** – a tab for your daughter (add her name in Settings): what's planned today, the rest
+  of the week, a bank of activity ideas by type (outdoors, crafts, sensory, music…) with
+  favourites, and starter ideas to add. On rainy or cold days the "idea for today" sticks to
+  indoor activities. Planned activities also show in Home's schedule.
+- **More** – Birthdays, This week, Grocery list, Meal planner and Settings.
 - **Birthdays** – family and friends sorted by who's next, with how old they're turning (if you
   add the year) and a note for gift ideas. Upcoming birthdays also appear in Home's schedule.
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,

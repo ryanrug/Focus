@@ -25,6 +25,8 @@ function defaultState() {
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
+    kidIdeas: [], // toddler activity ideas: { id, title, category, notes, link, fav, createdAt }
+    kidPlans: [], // { id, title, date, done, createdAt }
     groceries: [], // { id, name, qty, section, from, done, createdAt }
     mealRecipes: {}, // { 'YYYY-MM-DD|slot': recipeId } — planned meals that came from a recipe
     recipes: [], // saved recipes: { id, source: 'mealdb' | 'mine', extId, title, category, area, image, ingredients: [{ name, measure }], steps, link, video, savedAt }
@@ -158,6 +160,7 @@ function normalizeState(s) {
   }
   if (s.settings) out.settings.name = text(s.settings.name, 40).trim();
   if (s.settings && s.settings.groceriesMoved) out.settings.groceriesMoved = true;
+  if (s.settings) out.settings.kidName = text(s.settings.kidName, 40).trim();
   if (s.settings && Array.isArray(s.settings.mantras)) {
     out.settings.mantras = s.settings.mantras.map(m => text(m, 200).trim()).filter(Boolean).slice(0, 100);
   }
@@ -189,6 +192,27 @@ function normalizeState(s) {
     for (const [key, id] of Object.entries(s.mealRecipes)) {
       if (/^\d{4}-\d{2}-\d{2}\|(breakfast|lunch|dinner)$/.test(key) && ids.has(id)) out.mealRecipes[key] = id;
     }
+  }
+  if (Array.isArray(s.kidIdeas)) {
+    const cats = ['outdoor', 'outings', 'crafts', 'sensory', 'learning', 'music', 'indoor', 'kitchen'];
+    out.kidIdeas = s.kidIdeas
+      .filter(i => i && typeof i === 'object' && text(i.title, 100).trim())
+      .slice(0, 500)
+      .map(i => ({
+        id: text(i.id, 64) || uid(),
+        title: text(i.title, 100).trim(),
+        category: cats.includes(i.category) ? i.category : 'indoor',
+        notes: text(i.notes, 300).trim(),
+        link: typeof i.link === 'string' && /^https:\/\/[^\s"'<>]+$/.test(i.link) ? i.link.slice(0, 500) : '',
+        fav: Boolean(i.fav),
+        createdAt: timeOr(i.createdAt, Date.now()),
+      }));
+  }
+  if (Array.isArray(s.kidPlans)) {
+    out.kidPlans = s.kidPlans
+      .filter(p => p && typeof p === 'object' && text(p.title, 100).trim() && DATE_RE.test(p.date))
+      .slice(-1000)
+      .map(p => ({ id: text(p.id, 64) || uid(), title: text(p.title, 100).trim(), date: p.date, done: Boolean(p.done), createdAt: timeOr(p.createdAt, Date.now()) }));
   }
   if (Array.isArray(s.groceries)) {
     out.groceries = s.groceries
@@ -1306,7 +1330,7 @@ function renderWeek() {
     </div>`;
 }
 
-views.week = { title: 'This week', render: renderWeek };
+views.week = { title: 'This week', render: renderWeek, tab: 'more' };
 
 /* =========================================================
    Settings — theme, export/import, reset
@@ -1321,11 +1345,12 @@ function renderSettings() {
     ? `Saved on this device only · ${plural(state.tasks.length, 'task')}, ${plural(state.goals.length, 'goal')}`
     : 'Storage is blocked in this browser — changes won’t be kept.';
   if (document.activeElement !== $('#name-input')) $('#name-input').value = state.settings.name;
+  if (document.activeElement !== $('#kid-name-input')) $('#kid-name-input').value = state.settings.kidName || '';
   if (typeof renderCalendarSettings === 'function') renderCalendarSettings();
   for (const fn of settingsCards) fn();
 }
 
-views.settings = { title: 'Settings', render: renderSettings };
+views.settings = { title: 'Settings', render: renderSettings, tab: 'more' };
 
 function exportData() {
   const payload = { app: 'focus', exportedAt: new Date().toISOString(), ...state, photos };
@@ -1376,6 +1401,10 @@ inits.push(function initSettings() {
     if (!e.target.closest('#theme-auto')) return;
     state.settings.theme = null;
     applyTheme();
+    commit();
+  });
+  $('#kid-name-input').addEventListener('change', e => {
+    state.settings.kidName = e.target.value.trim().slice(0, 40);
     commit();
   });
   $('#name-input').addEventListener('change', e => {
@@ -1598,6 +1627,7 @@ function renderBirthdays() {
 
 views.birthdays = {
   title: 'Birthdays',
+  tab: 'more',
   render: renderBirthdays,
   fab: { label: 'Add birthday', run: () => openBirthdayDialog() },
 };
@@ -1908,6 +1938,229 @@ inits.push(function initGroceries() {
   $('#recipe-shop-list').addEventListener('change', updateShopButton);
   $('#recipe-shop-add').addEventListener('click', addPickedToGroceries);
 });
+
+/* =========================================================
+   Toddler — activity ideas and a simple plan for the week
+   ========================================================= */
+const KID_CATEGORIES = [
+  ['outdoor', '🌳', 'Outdoors'], ['outings', '🚗', 'Outings'], ['crafts', '🎨', 'Arts & crafts'], ['sensory', '🫧', 'Sensory play'],
+  ['learning', '📚', 'Learning'], ['music', '🎵', 'Music & movement'], ['indoor', '🏠', 'Indoor play'], ['kitchen', '🧁', 'Kitchen helper'],
+];
+const kidCat = id => KID_CATEGORIES.find(c => c[0] === id) || KID_CATEGORIES[6];
+const KID_STARTERS = [
+  ['Bubbles in the yard', 'outdoor', 'Chase and pop them; try a bubble wand for big ones'],
+  ['Nature scavenger hunt', 'outdoor', 'Find a leaf, a rock, a flower, a stick'],
+  ['Puddle jumping', 'outdoor', 'Rain boots on, after a rainy day'],
+  ['Painting with water', 'outdoor', 'A brush and a cup of water on the sidewalk or fence'],
+  ['Playground visit', 'outings', 'Swings, slides, sandbox'],
+  ['Library story time', 'outings', 'Check the library’s calendar for toddler times'],
+  ['Visit a farm or petting zoo', 'outings', ''],
+  ['Finger painting', 'crafts', 'Washable paint, big paper, old T-shirt as a smock'],
+  ['Sticker art', 'crafts', 'Big stickers on paper or a cardboard box'],
+  ['Playdough and cookie cutters', 'sensory', ''],
+  ['Water play with cups and spoons', 'sensory', 'Pouring and scooping in a bin or the bath'],
+  ['Wash the toy dishes', 'sensory', 'A bin of soapy water and plastic dishes'],
+  ['Sort toys by color', 'learning', 'Name the colors together'],
+  ['Picture book: point and name', 'learning', '“Where’s the dog?”'],
+  ['Dance party', 'music', 'Freeze dance when the music stops'],
+  ['Pots-and-pans band', 'music', 'Wooden spoons as drumsticks'],
+  ['Animal walks', 'music', 'Hop like a bunny, waddle like a duck, stomp like an elephant'],
+  ['Blanket fort', 'indoor', 'Read a book inside with a flashlight'],
+  ['Block towers', 'indoor', 'Build them up, knock them down'],
+  ['Stir the muffin batter', 'kitchen', 'Let her pour and stir; you handle the oven'],
+];
+let kidFilter = 'all';
+let kidSuggestion = 0; // which idea "Idea for today" shows
+
+const kidTitle = () => (state.settings.kidName ? `${state.settings.kidName}’s plans` : 'Toddler plans');
+const kidPlansOn = day => state.kidPlans.filter(p => p.date === day);
+
+/* Rainy, snowy or cold today → suggest indoor ideas. */
+function badWeatherToday() {
+  const w = typeof readWeather === 'function' ? readWeather() : null;
+  if (!w || w.day !== todayStr()) return false;
+  return w.rain >= 50 || w.code >= 51 || w.high < 40;
+}
+
+function kidPlanRow(p, showDay) {
+  return `<li class="kid-plan${p.done ? ' done' : ''}">
+    <button type="button" class="check" data-action="toggle-kid-plan" data-id="${esc(p.id)}" aria-pressed="${p.done}" aria-label="${p.done ? 'Not done' : 'Done'}: ${esc(p.title)}"><span>${ICON.check}</span></button>
+    <span class="kid-plan-title">${showDay ? `<small>${esc(relDay(p.date))}</small>` : ''}${esc(p.title)}</span>
+    <button type="button" class="icon-btn" data-action="remove-kid-plan" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.title)} from the plan">${ICON.x}</button>
+  </li>`;
+}
+
+function renderKid() {
+  $('#view-title').textContent = kidTitle();
+  const today = todayStr();
+
+  // Today: what's planned, or an idea that suits the weather
+  const todays = kidPlansOn(today);
+  let todayHtml = todays.length ? `<ul class="kid-plans">${todays.map(p => kidPlanRow(p)).join('')}</ul>` : '';
+  const pool = state.kidIdeas.length ? state.kidIdeas : KID_STARTERS.map(([title, category, notes]) => ({ id: '', title, category, notes }));
+  const indoorOnly = badWeatherToday();
+  const fits = pool.filter(i => !indoorOnly || i.category !== 'outdoor');
+  const pick = fits.length ? fits[(dayIndex() + kidSuggestion) % fits.length] : null;
+  if (pick && !todays.length) {
+    const [, emoji] = kidCat(pick.category);
+    todayHtml += `<div class="kid-suggest">
+      <span class="kid-emoji" aria-hidden="true">${emoji}</span>
+      <div><span class="kid-suggest-label">${indoorOnly ? 'Rainy or cold today — an indoor idea' : 'Idea for today'}</span>
+        <strong>${esc(pick.title)}</strong>${pick.notes ? `<span class="subtle">${esc(pick.notes)}</span>` : ''}</div>
+    </div>
+    <div class="kid-suggest-actions">
+      <button type="button" class="btn btn-primary" data-action="plan-kid" data-title="${esc(pick.title)}" data-day="${today}">Do it today</button>
+      <button type="button" class="btn" data-action="next-kid-idea">Another idea</button>
+    </div>`;
+  }
+  $('#kid-today').innerHTML = todayHtml || `<p class="subtle" style="margin:0">Nothing planned yet.</p>`;
+
+  // The rest of the week
+  $('#kid-week').innerHTML = Array.from({ length: 6 }, (_, i) => addDays(today, i + 1)).map(day => {
+    const plans = kidPlansOn(day);
+    return `<li class="kid-day">
+      <div class="kid-day-head"><span>${esc(formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</span>
+        <button type="button" class="link-btn" data-action="plan-kid" data-day="${day}" aria-label="Plan something for ${esc(formatDate(day, { weekday: 'long' }))}">+ Plan</button></div>
+      ${plans.length ? `<ul class="kid-plans">${plans.map(p => kidPlanRow(p)).join('')}</ul>` : ''}
+    </li>`;
+  }).join('');
+
+  // Ideas
+  const chip = (value, label) => `<button type="button" class="chip bucket-chip${kidFilter === value ? ' on' : ''}" data-kid-filter="${value}" aria-pressed="${kidFilter === value}">${label}</button>`;
+  const used = new Set(state.kidIdeas.map(i => i.category));
+  $('#kid-filters').innerHTML = state.kidIdeas.length ? [chip('all', 'All'), chip('fav', '♥ Favorites'),
+    ...KID_CATEGORIES.filter(([id]) => used.has(id)).map(([id, emoji, label]) => chip(id, `${emoji} ${esc(label)}`))].join('') : '';
+  const ideas = state.kidIdeas.filter(i => kidFilter === 'all' || (kidFilter === 'fav' ? i.fav : i.category === kidFilter))
+    .sort((a, b) => (b.fav - a.fav) || a.title.localeCompare(b.title));
+  $('#kid-ideas').innerHTML = !state.kidIdeas.length
+    ? `<li class="empty"><strong>Your idea bank is empty</strong>Tap + to add activities you want to try, or add some from “Need ideas?” below.</li>`
+    : ideas.length ? ideas.map(i => {
+      const [, emoji, label] = kidCat(i.category);
+      return `<li class="kid-idea">
+        <button type="button" class="kid-idea-main" data-action="edit-kid-idea" data-id="${esc(i.id)}">
+          <span class="kid-emoji" aria-hidden="true">${emoji}</span>
+          <span><span class="kid-idea-title">${esc(i.title)}</span><span class="subtle">${esc(i.notes || label)}</span></span>
+        </button>
+        <button type="button" class="icon-btn kid-fav${i.fav ? ' on' : ''}" data-action="fav-kid-idea" data-id="${esc(i.id)}" aria-pressed="${i.fav}" aria-label="Favorite">${i.fav ? '♥' : '♡'}</button>
+        <button type="button" class="chip" data-action="plan-kid" data-title="${esc(i.title)}">Plan</button>
+      </li>`;
+    }).join('') : `<li class="empty">Nothing here yet.</li>`;
+
+  // Starter ideas not yet in the bank
+  const have = new Set(state.kidIdeas.map(i => i.title.toLowerCase()));
+  const starters = KID_STARTERS.filter(([title]) => !have.has(title.toLowerCase()));
+  $('#kid-starters-wrap').hidden = !starters.length;
+  $('#kid-starters').innerHTML = starters.map(([title, category, notes]) => `<li class="kid-idea">
+      <span class="kid-emoji" aria-hidden="true">${kidCat(category)[1]}</span>
+      <span class="kid-starter-text"><span class="kid-idea-title">${esc(title)}</span>${notes ? `<span class="subtle">${esc(notes)}</span>` : ''}</span>
+      <button type="button" class="chip" data-action="add-kid-starter" data-title="${esc(title)}">+ Add</button>
+    </li>`).join('');
+}
+
+views.kid = {
+  title: 'Toddler plans',
+  render: renderKid,
+  fab: { label: 'Add an activity idea', run: () => openKidIdeaDialog() },
+};
+
+actions['toggle-kid-plan'] = el => { const p = state.kidPlans.find(x => x.id === el.dataset.id); if (p) { p.done = !p.done; commit(); } };
+actions['remove-kid-plan'] = el => {
+  const index = state.kidPlans.findIndex(x => x.id === el.dataset.id);
+  if (index < 0) return;
+  const [removed] = state.kidPlans.splice(index, 1);
+  commit();
+  toast('Removed from the plan', { label: 'Undo', run: () => { state.kidPlans.splice(index, 0, removed); commit(); } });
+};
+actions['next-kid-idea'] = () => { kidSuggestion++; renderKid(); };
+actions['fav-kid-idea'] = el => { const i = state.kidIdeas.find(x => x.id === el.dataset.id); if (i) { i.fav = !i.fav; commit(); } };
+actions['edit-kid-idea'] = el => openKidIdeaDialog(el.dataset.id);
+actions['add-kid-starter'] = el => {
+  const s = KID_STARTERS.find(([title]) => title === el.dataset.title);
+  if (!s) return;
+  state.kidIdeas.push({ id: uid(), title: s[0], category: s[1], notes: s[2], link: '', fav: false, createdAt: Date.now() });
+  commit();
+  toast('Added to your ideas');
+};
+actions['plan-kid'] = el => openKidPlanDialog(el.dataset.day || '', el.dataset.title || '');
+
+function openKidIdeaDialog(id) {
+  const i = id ? state.kidIdeas.find(x => x.id === id) : null;
+  const form = $('#kid-idea-form');
+  form.reset();
+  form.dataset.id = i ? i.id : '';
+  $('#kid-idea-dialog-title').textContent = i ? 'Edit idea' : 'New activity idea';
+  $('#kid-idea-title').value = i ? i.title : '';
+  $('#kid-idea-category').value = i ? i.category : 'indoor';
+  $('#kid-idea-notes').value = i ? i.notes : '';
+  $('#kid-idea-link').value = i ? i.link : '';
+  $('#kid-idea-delete').hidden = !i;
+  openDialog($('#kid-idea-dialog'));
+  if (!i) setTimeout(() => $('#kid-idea-title').focus(), 60);
+}
+
+function openKidPlanDialog(day, title) {
+  const today = todayStr();
+  $('#kid-plan-day').innerHTML = Array.from({ length: 14 }, (_, n) => addDays(today, n))
+    .map(d => `<option value="${d}">${esc(d === today ? `Today · ${formatDate(d, { weekday: 'long' })}` : d === addDays(today, 1) ? `Tomorrow · ${formatDate(d, { weekday: 'long' })}` : formatDate(d, { weekday: 'long', day: 'numeric', month: 'short' }))}</option>`).join('');
+  $('#kid-plan-day').value = day || today;
+  $('#kid-plan-title').value = title;
+  $('#kid-plan-options').innerHTML = state.kidIdeas.map(i => `<option value="${esc(i.title)}"></option>`).join('');
+  openDialog($('#kid-plan-dialog'));
+  if (!title) setTimeout(() => $('#kid-plan-title').focus(), 60);
+}
+
+inits.push(function initKid() {
+  $('#kid-idea-category').innerHTML = KID_CATEGORIES.map(([id, emoji, label]) => `<option value="${id}">${emoji} ${esc(label)}</option>`).join('');
+  $('#kid-filters').addEventListener('click', e => {
+    const chip = e.target.closest('[data-kid-filter]');
+    if (chip) { kidFilter = chip.dataset.kidFilter; renderKid(); }
+  });
+  const ideaForm = $('#kid-idea-form');
+  ideaForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#kid-idea-title').value.trim().slice(0, 100);
+    if (!title) { $('#kid-idea-title').focus(); return; }
+    const fields = { title, category: $('#kid-idea-category').value, notes: $('#kid-idea-notes').value.trim().slice(0, 300), link: httpsOrEmpty($('#kid-idea-link').value) };
+    const existing = ideaForm.dataset.id && state.kidIdeas.find(x => x.id === ideaForm.dataset.id);
+    if (existing) Object.assign(existing, fields);
+    else state.kidIdeas.push({ id: uid(), ...fields, fav: false, createdAt: Date.now() });
+    closeDialog($('#kid-idea-dialog'));
+    commit();
+    toast(existing ? 'Idea updated' : 'Idea added');
+  });
+  $('#kid-idea-delete').addEventListener('click', () => {
+    const index = state.kidIdeas.findIndex(x => x.id === ideaForm.dataset.id);
+    closeDialog($('#kid-idea-dialog'));
+    if (index < 0) return;
+    const [removed] = state.kidIdeas.splice(index, 1);
+    commit();
+    toast('Idea deleted', { label: 'Undo', run: () => { state.kidIdeas.splice(index, 0, removed); commit(); } });
+  });
+  $('#kid-plan-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#kid-plan-title').value.trim().slice(0, 100);
+    const date = $('#kid-plan-day').value;
+    if (!title) { $('#kid-plan-title').focus(); return; }
+    if (!DATE_RE.test(date)) return;
+    state.kidPlans.push({ id: uid(), title, date, done: false, createdAt: Date.now() });
+    closeDialog($('#kid-plan-dialog'));
+    commit();
+    toast(`Planned for ${relDay(date) === 'Today' || relDay(date) === 'Tomorrow' ? relDay(date).toLowerCase() : formatDate(date, { weekday: 'long' })}`);
+  });
+});
+
+/* =========================================================
+   More — the pages that don't fit in the tab bar
+   ========================================================= */
+views.more = {
+  title: 'More',
+  render() {
+    const open = state.groceries.filter(g => !g.done).length;
+    const next = state.birthdays.map(b => nextBirthday(b)).sort()[0];
+    $('#more-groceries-note').textContent = open ? `${open} to buy` : '';
+    $('#more-birthdays-note').textContent = next ? `Next: ${relDay(next)}` : '';
+  },
+};
 
 /* =========================================================
    Meals — today's meals on Home, a weekly planner
@@ -3062,9 +3315,10 @@ function appointmentsOn(day) {
 function agendaFor(day) {
   const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
   const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
+  const kid = state.kidPlans.filter(p => p.date === day && !p.done).map(p => ({ when: '🧸', title: p.title, kind: 'kid' }));
   const tasks = sortTasks(state.tasks.filter(t => !t.done && t.due === day))
     .map(t => ({ when: 'To-do', title: t.title, kind: 'task' }));
-  return [...birthdays, ...events, ...tasks];
+  return [...birthdays, ...events, ...kid, ...tasks];
 }
 
 const agendaRow = item => `<li><div class="event ${item.kind}"><span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}</span></div></li>`;
@@ -3168,13 +3422,31 @@ function readWeather() {
   } catch { return null; }
 }
 
+const TOMORROW_FROM_HOUR = 20; // from 8 pm, the card shows tomorrow's forecast
+
 function renderWeather() {
   const el = $('#weather');
   const w = readWeather();
   if (!w) { el.hidden = true; return; }
-  const [icon, label] = weatherLook(w.code, w.isDay);
   const deg = n => `${Math.round(n)}°`;
   el.hidden = false;
+  const t = w.tomorrow;
+  if (t && w.day === todayStr() && new Date().getHours() >= TOMORROW_FROM_HOUR) {
+    const [icon, label] = weatherLook(t.code, true);
+    el.classList.add('tomorrow');
+    el.innerHTML = `
+    <span class="weather-icon" aria-hidden="true">${icon}</span>
+    <span class="weather-text">
+      <span class="weather-when">Tomorrow</span>
+      <span class="weather-label">${esc(label)}${t.rain >= 20 ? ` · ${Math.round(t.rain)}% rain` : ''}</span>
+      <span class="weather-place">${esc(WEATHER_PLACE.name)} · now ${deg(w.temp)}</span>
+    </span>
+    <span class="weather-range"><span>H ${deg(t.high)}</span><span>L ${deg(t.low)}</span></span>`;
+    el.setAttribute('aria-label', `Tomorrow in ${WEATHER_PLACE.name}: ${label}, high ${deg(t.high)}, low ${deg(t.low)}${t.rain >= 20 ? `, ${Math.round(t.rain)}% chance of rain` : ''}`);
+    return;
+  }
+  el.classList.remove('tomorrow');
+  const [icon, label] = weatherLook(w.code, w.isDay);
   el.innerHTML = `
     <span class="weather-icon" aria-hidden="true">${icon}</span>
     <span class="weather-temp">${deg(w.temp)}</span>
@@ -3189,14 +3461,15 @@ homeCards.push(renderWeather);
 
 async function updateWeather(force) {
   const old = readWeather();
-  if (weatherLoading || !navigator.onLine || (!force && old && Date.now() - old.at < WEATHER_MAX_AGE)) return;
+  const fresh = old && old.tomorrow && old.day === todayStr() && Date.now() - old.at < WEATHER_MAX_AGE;
+  if (weatherLoading || !navigator.onLine || (!force && fresh)) return;
   weatherLoading = true;
   try {
     const url = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
       latitude: WEATHER_PLACE.lat, longitude: WEATHER_PLACE.lon,
       current: 'temperature_2m,weather_code,is_day',
-      daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-      temperature_unit: 'fahrenheit', timezone: 'America/New_York', forecast_days: 1,
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      temperature_unit: 'fahrenheit', timezone: 'America/New_York', forecast_days: 2,
     });
     const res = await fetch(url);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3209,8 +3482,16 @@ async function updateWeather(force) {
       high: Number(d.daily.temperature_2m_max[0]),
       low: Number(d.daily.temperature_2m_min[0]),
       rain: Number(d.daily.precipitation_probability_max[0]) || 0,
+      day: todayStr(),
+      tomorrow: {
+        code: Number(d.daily.weather_code?.[1]),
+        high: Number(d.daily.temperature_2m_max?.[1]),
+        low: Number(d.daily.temperature_2m_min?.[1]),
+        rain: Number(d.daily.precipitation_probability_max?.[1]) || 0,
+      },
     };
     if ([w.temp, w.code, w.high, w.low].some(n => !Number.isFinite(n))) throw new Error('Unexpected weather data');
+    if ([w.tomorrow.code, w.tomorrow.high, w.tomorrow.low].some(n => !Number.isFinite(n))) delete w.tomorrow;
     writeStorage(WEATHER_KEY, JSON.stringify(w));
     renderWeather();
   } catch (err) {
@@ -3224,6 +3505,8 @@ inits.push(function initWeather() {
   updateWeather();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) updateWeather(); });
   window.addEventListener('online', () => updateWeather());
+  // Switch to tomorrow's forecast at 8 pm even if the app stays open.
+  setInterval(() => { if (currentView === 'home' && !document.hidden) renderWeather(); }, 60 * 1000);
 });
 
 /* =========================================================
