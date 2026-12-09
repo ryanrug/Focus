@@ -389,8 +389,18 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .meal-list { margin: 0; display: grid; grid-template-columns: auto 1fr; }
 .meal-list dt, .meal-list dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--border); }
 .meal-list dt:first-of-type, .meal-list dt:first-of-type + dd { border-top: 0; }
-.meal-list dt { padding-right: 16px; font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); align-self: center; }
-.meal-list dd { overflow-wrap: anywhere; }
+.meal-list dt { padding-right: 16px; font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; }
+.meal-list dd { overflow-wrap: anywhere; display: flex; align-items: center; gap: 10px; }
+.meal-list dd > span { flex: 1; min-width: 0; }
+.meal-list dd .meal-thumb { width: 48px; height: 48px; }
+.meal-thumb {
+  width: 44px; height: 44px; flex: none; padding: 0; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface) center / cover no-repeat;
+  color: var(--muted); display: grid; place-items: center; cursor: pointer;
+}
+.meal-thumb.empty { border-style: dashed; }
+.meal-thumb .i { width: 20px; height: 20px; }
+.meal-photo-big { display: block; width: 100%; max-height: 60vh; object-fit: cover; border-radius: 14px; background: var(--surface-2); }
 .meal-list dd.none { color: var(--muted); }
 
 .week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
@@ -398,9 +408,9 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .meal-day.today { border-color: var(--accent); }
 .meal-day h3 { margin: 0 0 8px; font-family: var(--serif); font-size: 1.125rem; font-weight: 500; }
 .meal-day h3 small { font-family: var(--sans); font-size: .75rem; color: var(--accent); margin-left: 6px; letter-spacing: .05em; text-transform: uppercase; }
-.meal-slot { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+.meal-slot { display: grid; grid-template-columns: 84px 1fr 44px; align-items: center; gap: 8px; }
 .meal-slot + .meal-slot { margin-top: 6px; }
-.meal-slot span { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.meal-slot > label { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .meal-slot .input { min-height: 44px; padding: 8px 10px; background: var(--surface); }
 
 /* ---------- Photos ---------- */

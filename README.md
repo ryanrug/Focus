@@ -20,7 +20,7 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   updates itself as you tick them off (or use the ±10% buttons for goals without milestones).
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
   and your streak.
-- **Meal planner** – breakfast, lunch, dinner and snack for each day (Home → *Plan week*),
+- **Meal planner** – breakfast, lunch and dinner for each day, with an optional photo of each (Home → *Plan week*),
   with "copy last week" for routines.
 - **Currently reading** – books with page progress, optional cover photo, "+10 pages", and a
   count of books finished this year.

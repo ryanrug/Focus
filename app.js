@@ -22,7 +22,7 @@ function defaultState() {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [] },
     buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
-    meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner, snack } }
+    meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner } }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
@@ -193,7 +193,7 @@ function normalizeState(s) {
     for (const [day, m] of Object.entries(s.meals)) {
       if (!DATE_RE.test(day) || !m || typeof m !== 'object') continue;
       const clean = {};
-      for (const slot of ['breakfast', 'lunch', 'dinner', 'snack']) {
+      for (const slot of ['breakfast', 'lunch', 'dinner']) {
         const v = text(m[slot], 200).trim();
         if (v) clean[slot] = v;
       }
@@ -1483,17 +1483,21 @@ inits.push(function initHabits() {
 /* =========================================================
    Meals — today's meals on Home, a weekly planner
    ========================================================= */
-const MEAL_SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack']];
+const MEAL_SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
 let mealsWeek = null; // Monday of the week shown in the planner
 
 function renderHomeMeals() {
-  const m = state.meals[todayStr()] || {};
-  if (!MEAL_SLOTS.some(([slot]) => m[slot])) {
+  const day = todayStr();
+  const m = state.meals[day] || {};
+  if (!MEAL_SLOTS.some(([slot]) => m[slot] || mealPhoto(day, slot))) {
     $('#meals-today').innerHTML = `<dt>Today</dt><dd class="none">Nothing planned yet — tap “Plan week”.</dd>`;
     return;
   }
-  $('#meals-today').innerHTML = MEAL_SLOTS.map(([slot, label]) =>
-    `<dt>${label}</dt><dd class="${m[slot] ? '' : 'none'}">${m[slot] ? esc(m[slot]) : '—'}</dd>`).join('');
+  $('#meals-today').innerHTML = MEAL_SLOTS.map(([slot, label]) => {
+    const photo = mealPhoto(day, slot);
+    return `<dt>${label}</dt><dd class="${m[slot] ? '' : 'none'}"><span>${m[slot] ? esc(m[slot]) : '—'}</span>${photo
+      ? `<button type="button" class="meal-thumb" data-meal-photo="${day}|${slot}" style="background-image:url('${photo}')" aria-label="${label} photo"></button>` : ''}</dd>`;
+  }).join('');
 }
 homeCards.push(renderHomeMeals);
 
@@ -1503,10 +1507,14 @@ function renderMeals() {
   $('#meals-week').textContent = `Week of ${formatDate(mealsWeek, { day: 'numeric', month: 'long' })}`;
   $('#meal-days').innerHTML = Array.from({ length: 7 }, (_, i) => addDays(mealsWeek, i)).map(day => {
     const m = state.meals[day] || {};
-    const slots = MEAL_SLOTS.map(([slot, label]) => `
-      <label class="meal-slot"><span>${label}</span>
-        <input class="input" type="text" maxlength="200" data-day="${day}" data-slot="${slot}" value="${esc(m[slot] || '')}" placeholder="—" enterkeyhint="next">
-      </label>`).join('');
+    const slots = MEAL_SLOTS.map(([slot, label]) => {
+      const photo = mealPhoto(day, slot);
+      return `
+      <div class="meal-slot"><label for="meal-${day}-${slot}">${label}</label>
+        <input class="input" id="meal-${day}-${slot}" type="text" maxlength="200" data-day="${day}" data-slot="${slot}" value="${esc(m[slot] || '')}" placeholder="—" enterkeyhint="next">
+        <button type="button" class="meal-thumb${photo ? '' : ' empty'}" data-meal-photo="${day}|${slot}"${photo ? ` style="background-image:url('${photo}')"` : ''} aria-label="${photo ? `${label} photo` : `Add a photo of ${label.toLowerCase()}`}">${photo ? '' : ICON_CAMERA}</button>
+      </div>`;
+    }).join('');
     return `<div class="card meal-day${day === today ? ' today' : ''}">
       <h3>${esc(formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}${day === today ? '<small>Today</small>' : ''}</h3>${slots}</div>`;
   }).join('');
@@ -1543,7 +1551,48 @@ inits.push(function initMeals() {
   });
   // Opening the planner from Home always starts at this week.
   document.addEventListener('click', e => { if (e.target.closest('[data-goto="meals"]')) mealsWeek = null; }, true);
+
+  // Meal photos: tap the camera to add one, tap a photo to see, change or remove it.
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-meal-photo]');
+    if (!btn) return;
+    mealPhotoTarget = btn.dataset.mealPhoto;
+    if (photos.meals[mealPhotoTarget]) openMealPhoto(mealPhotoTarget);
+    else $('#meal-photo-input').click();
+  });
+  $('#meal-photo-input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file || !mealPhotoTarget) return;
+    const key = mealPhotoTarget;
+    try {
+      const src = await compressImage(file, 480, 0.7);
+      if (updatePhotos(p => { p.meals[key] = src; }, 'Meal photo added')) closeDialog($('#meal-photo-dialog'));
+    } catch (err) { toast(err.message); }
+  });
+  $('#meal-photo-remove').addEventListener('click', () => {
+    const key = mealPhotoTarget;
+    const old = photos.meals[key];
+    closeDialog($('#meal-photo-dialog'));
+    if (!old) return;
+    updatePhotos(p => { delete p.meals[key]; });
+    toast('Photo removed', { label: 'Undo', run: () => updatePhotos(p => { p.meals[key] = old; }) });
+  });
 });
+
+let mealPhotoTarget = null; // 'YYYY-MM-DD|slot'
+const mealPhoto = (day, slot) => photos.meals[`${day}|${slot}`] || null;
+const ICON_CAMERA = svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
+
+function openMealPhoto(key) {
+  const [day, slot] = key.split('|');
+  const label = (MEAL_SLOTS.find(([s]) => s === slot) || [, 'Meal'])[1];
+  const name = (state.meals[day] || {})[slot];
+  $('#meal-photo-title').textContent = name || label;
+  $('#meal-photo-sub').textContent = `${label} · ${formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' })}`;
+  $('#meal-photo-img').src = photos.meals[key];
+  openDialog($('#meal-photo-dialog'));
+}
 
 /* =========================================================
    Photos — banner, mood board and book covers.
@@ -1552,12 +1601,13 @@ inits.push(function initMeals() {
    ========================================================= */
 const PHOTOS_KEY = 'focus.photos';
 const MOOD_MAX = 9;
+const MEAL_PHOTO_KEY_RE = /^\d{4}-\d{2}-\d{2}\|(breakfast|lunch|dinner)$/;
 const DATA_IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 let photos = normalizePhotos(null);
 
 function normalizePhotos(p) {
   const ok = v => typeof v === 'string' && v.length < 1500000 && DATA_IMG_RE.test(v);
-  const out = { banner: null, mood: [], covers: {} };
+  const out = { banner: null, mood: [], covers: {}, meals: {} };
   if (!p || typeof p !== 'object') return out;
   if (ok(p.banner)) out.banner = p.banner;
   if (Array.isArray(p.mood)) {
@@ -1565,6 +1615,9 @@ function normalizePhotos(p) {
   }
   if (p.covers && typeof p.covers === 'object') {
     for (const [id, src] of Object.entries(p.covers)) if (ok(src)) out.covers[text(id, 64)] = src;
+  }
+  if (p.meals && typeof p.meals === 'object') {
+    for (const [key, src] of Object.entries(p.meals)) if (MEAL_PHOTO_KEY_RE.test(key) && ok(src)) out.meals[key] = src;
   }
   return out;
 }

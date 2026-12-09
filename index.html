@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -331,6 +331,20 @@
     </form>
   </dialog>
 
+  <!-- Meal photo -->
+  <dialog id="meal-photo-dialog" class="sheet" aria-labelledby="meal-photo-title">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 class="sheet-title" id="meal-photo-title"></h2>
+    <p class="hint" id="meal-photo-sub" style="margin:-8px 0 12px"></p>
+    <img class="meal-photo-big" id="meal-photo-img" alt="">
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-ghost btn-danger" id="meal-photo-remove">Remove</button>
+      <span class="spacer"></span>
+      <label class="btn" for="meal-photo-input">Change</label>
+      <button type="button" class="btn btn-primary" data-close>Done</button>
+    </div>
+  </dialog>
+
   <!-- Buckets editor -->
   <dialog id="bucket-dialog" class="sheet" aria-labelledby="bucket-dialog-title">
     <form id="bucket-form" autocomplete="off">
@@ -445,9 +459,10 @@
   <input type="file" id="banner-input" accept="image/*" class="sr-only" tabindex="-1">
   <input type="file" id="mood-input" accept="image/*" multiple class="sr-only" tabindex="-1">
   <input type="file" id="cover-input" accept="image/*" class="sr-only" tabindex="-1">
+  <input type="file" id="meal-photo-input" accept="image/*" class="sr-only" tabindex="-1">
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>
