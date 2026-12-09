@@ -1948,18 +1948,20 @@ const KID_CATEGORIES = [
   ['holiday', '🎄', 'Holiday crafts'],
 ];
 /* Holiday crafts are suggested from November to early January. */
-const HOLIDAY_STARTERS = [
-  ['Handprint reindeer', 'holiday', 'Brown paint handprint (fingers are the antlers); you draw the eyes and a red nose'],
+const HOLIDAY_STARTERS = [ // for about age 3
+  ['Decorate sugar cookies', 'holiday', 'Store-bought cookies or dough, frosting and sprinkles — the messier the better'],
+  ['Paper chain countdown', 'holiday', 'Glue-stick strips of red and green paper; tear one off each day'],
   ['Paint your own wrapping paper', 'holiday', 'Stamp brown kraft paper with cookie cutters or halved apples dipped in paint'],
-  ['Sticker Christmas tree', 'holiday', 'Cut a big green paper triangle; she decorates it with dot stickers'],
-  ['Paper plate wreath', 'holiday', 'Glue stick + torn green and red tissue paper on a paper plate with the middle cut out'],
-  ['Cotton ball snowman', 'holiday', 'Glue big cotton balls onto dark paper; draw the face and scarf together'],
-  ['Footprint tree card', 'holiday', 'Green paint footprint, upside down, makes a tree — great for grandparents'],
+  ['Salt dough ornaments', 'holiday', 'She rolls and cuts shapes with cookie cutters; you bake. The dough is very salty — not for eating'],
+  ['Handprint reindeer', 'holiday', 'Brown paint handprint (fingers are the antlers); she adds a red nose with a thumbprint'],
+  ['Pipe-cleaner candy canes', 'holiday', 'Thread big red and white beads onto a pipe cleaner, then bend the top — supervise'],
+  ['Paper snowflakes', 'holiday', 'You fold the paper; she snips little cuts with safety scissors'],
+  ['Sticker Christmas tree', 'holiday', 'A big green paper triangle; she decorates it with stickers and draws a star'],
+  ['Paper plate wreath', 'holiday', 'Tear green and red tissue paper and glue it onto a paper plate ring'],
+  ['Cotton ball snowman', 'holiday', 'Glue cotton balls onto dark paper; she draws the face and scarf'],
   ['Sticky-paper snowflake window', 'holiday', 'Contact paper sticky side out on the window; she presses on tissue paper squares'],
-  ['Salt dough handprint ornament', 'holiday', 'You mix and bake; she presses her hand in. Keep the dough out of her mouth — it’s very salty'],
-  ['Painted pinecones', 'holiday', 'Washable paint on big pinecones; add a ribbon to hang them'],
-  ['Scribble cards for family', 'holiday', 'Crayons on folded card stock; you write a note inside'],
-  ['Decorate a paper gingerbread person', 'holiday', 'Big cut-out shape, crayons and large stickers'],
+  ['Painted pinecones', 'holiday', 'Paint and glitter glue on big pinecones; add a ribbon to hang them'],
+  ['Make cards for family', 'holiday', 'She draws and adds stickers; she “signs” her name, you write the note'],
   ['Jingle bell shaker', 'holiday', 'Large bells sealed tight inside a plastic bottle — shake along to holiday songs'],
 ];
 function seasonalStarters() {
@@ -1968,27 +1970,38 @@ function seasonalStarters() {
   return holidaySeason ? [...HOLIDAY_STARTERS, ...KID_STARTERS] : KID_STARTERS;
 }
 const kidCat = id => KID_CATEGORIES.find(c => c[0] === id) || KID_CATEGORIES[6];
-const KID_STARTERS = [
-  ['Bubbles in the yard', 'outdoor', 'Chase and pop them; try a bubble wand for big ones'],
-  ['Nature scavenger hunt', 'outdoor', 'Find a leaf, a rock, a flower, a stick'],
+const KID_STARTERS = [ // ideas for about age 3
+  ['Bubbles in the yard', 'outdoor', 'Let her blow them herself, then chase and pop'],
+  ['Nature scavenger hunt', 'outdoor', 'Picture list: a leaf, a rock, a pinecone, something red'],
   ['Puddle jumping', 'outdoor', 'Rain boots on, after a rainy day'],
   ['Painting with water', 'outdoor', 'A brush and a cup of water on the sidewalk or fence'],
+  ['Sidewalk chalk hopscotch', 'outdoor', 'Draw big squares; count as she hops'],
+  ['Backyard obstacle course', 'outdoor', 'Crawl under, jump over, walk the line'],
+  ['Plant seeds in a cup', 'outdoor', 'Beans or sunflowers; she waters them each day'],
   ['Playground visit', 'outings', 'Swings, slides, sandbox'],
-  ['Library story time', 'outings', 'Check the library’s calendar for toddler times'],
+  ['Library story time', 'outings', 'Check the library’s calendar; let her choose a book to borrow'],
   ['Visit a farm or petting zoo', 'outings', ''],
+  ['Children’s museum', 'outings', 'Great for rainy days'],
   ['Finger painting', 'crafts', 'Washable paint, big paper, old T-shirt as a smock'],
-  ['Sticker art', 'crafts', 'Big stickers on paper or a cardboard box'],
-  ['Playdough and cookie cutters', 'sensory', ''],
-  ['Water play with cups and spoons', 'sensory', 'Pouring and scooping in a bin or the bath'],
+  ['Color mixing', 'crafts', 'Give her just red, yellow and blue — what happens when they mix?'],
+  ['Safety-scissor snipping', 'crafts', 'Strips of paper to snip into confetti; glue them onto a picture'],
+  ['Glue-stick collage', 'crafts', 'Old magazines, fabric scraps and paper shapes'],
+  ['Playdough and cookie cutters', 'sensory', 'Add a rolling pin and plastic knife'],
+  ['Water play with cups and funnels', 'sensory', 'Pouring and scooping in a bin or the bath'],
   ['Wash the toy dishes', 'sensory', 'A bin of soapy water and plastic dishes'],
-  ['Sort toys by color', 'learning', 'Name the colors together'],
-  ['Picture book: point and name', 'learning', '“Where’s the dog?”'],
+  ['Thread big pasta on a string', 'learning', 'Rigatoni on a shoelace makes a necklace — supervise'],
+  ['Sort and count', 'learning', 'Sort toys or snacks by color, then count each pile'],
+  ['Letter hunt', 'learning', 'Find the first letter of her name around the house'],
+  ['Matching game', 'learning', 'A simple memory or picture-matching game'],
+  ['Read and ask “what happens next?”', 'learning', ''],
   ['Dance party', 'music', 'Freeze dance when the music stops'],
   ['Pots-and-pans band', 'music', 'Wooden spoons as drumsticks'],
   ['Animal walks', 'music', 'Hop like a bunny, waddle like a duck, stomp like an elephant'],
   ['Blanket fort', 'indoor', 'Read a book inside with a flashlight'],
-  ['Block towers', 'indoor', 'Build them up, knock them down'],
-  ['Stir the muffin batter', 'kitchen', 'Let her pour and stir; you handle the oven'],
+  ['Pretend play: shop or doctor', 'indoor', 'Play money and a toy register, or a teddy who needs a check-up'],
+  ['Block city', 'indoor', 'Build roads and towers for her toy cars and animals'],
+  ['Stir the muffin batter', 'kitchen', 'Let her measure, pour and stir; you handle the oven'],
+  ['Make a fruit kebab snack', 'kitchen', 'Soft fruit on a blunt skewer or straw'],
 ];
 let kidFilter = 'all';
 let kidSuggestion = 0; // which idea "Idea for today" shows
