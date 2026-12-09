@@ -1167,92 +1167,17 @@ function calKey() {
 }
 const calSetUp = () => Boolean(getCalLink().url);
 
-/* The script you paste into script.google.com. It runs as you, only on your default calendar,
-   and refuses any request that doesn't carry your secret key. */
-function appsScriptCode() {
-  return `// Focus ⇄ Google Calendar
-// Paste this into script.google.com, then Deploy → New deployment → Web app
-// (Execute as: Me, Who has access: Anyone). Only requests carrying the key below are answered.
-const KEY = '${calKey()}';
-
-function doGet() { return reply({ ok: true, app: 'focus' }); }
-
-function doPost(e) {
-  let req;
-  try { req = JSON.parse(e.postData.contents); } catch (err) { return reply({ error: 'bad request' }); }
-  if (!req || req.key !== KEY) return reply({ error: 'unauthorized' });
-  try {
-    if (req.action === 'ping') return reply({ ok: true });
-    if (req.action === 'pull') return reply(pull(req));
-    if (req.action === 'push') return reply(push(req));
-    return reply({ error: 'unknown action' });
-  } catch (err) {
-    return reply({ error: String((err && err.message) || err) });
-  }
-}
-
-function reply(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}
-function cal() { return CalendarApp.getDefaultCalendar(); }
-function day(date) { return Utilities.formatDate(date, cal().getTimeZone(), 'yyyy-MM-dd'); }
-function parseDay(s) { return Utilities.parseDate(s, cal().getTimeZone(), 'yyyy-MM-dd'); }
-
-function pull(req) {
-  const c = cal();
-  const focus = c.getEvents(new Date(req.from), new Date(req.to))
-    .filter(ev => ev.getTag('focusApp') === '1')
-    .map(ev => ({
-      id: ev.getId(),
-      taskId: ev.getTag('focusTaskId'),
-      priority: ev.getTag('focusPriority') || 'medium',
-      title: ev.getTitle(),
-      description: ev.getDescription(),
-      date: day(ev.isAllDayEvent() ? ev.getAllDayStartDate() : ev.getStartTime()),
-      updated: ev.getLastUpdated().toISOString(),
-      created: ev.getDateCreated().toISOString(),
-    }));
-  const upcoming = c.getEvents(new Date(req.upFrom), new Date(req.upTo))
-    .filter(ev => ev.getTag('focusApp') !== '1')
-    .map(ev => ev.isAllDayEvent()
-      ? { id: ev.getId(), title: ev.getTitle(), allDay: true, start: day(ev.getAllDayStartDate()), end: day(ev.getAllDayEndDate()) }
-      : { id: ev.getId(), title: ev.getTitle(), allDay: false, start: ev.getStartTime().toISOString(), end: ev.getEndTime().toISOString() });
-  return { focus: focus, upcoming: upcoming };
-}
-
-function push(req) {
-  const c = cal();
-  const results = (req.ops || []).map(op => {
-    try {
-      if (op.op === 'create') {
-        const ev = c.createAllDayEvent(op.title, parseDay(op.date), { description: op.description || '' });
-        ev.setTag('focusApp', '1');
-        ev.setTag('focusTaskId', op.taskId);
-        ev.setTag('focusPriority', op.priority || 'medium');
-        return saved(c, ev.getId());
-      }
-      const ev = c.getEventById(op.id);
-      if (op.op === 'delete') { if (ev) ev.deleteEvent(); return { ok: true }; }
-      if (op.op === 'update') {
-        if (!ev) return { error: 'missing' };
-        ev.setTitle(op.title);
-        ev.setDescription(op.description || '');
-        if (op.date) ev.setAllDayDate(parseDay(op.date));
-        if (op.priority) ev.setTag('focusPriority', op.priority);
-        return saved(c, op.id);
-      }
-      return { error: 'unknown op' };
-    } catch (err) {
-      return { error: String((err && err.message) || err) };
-    }
-  });
-  return { results: results };
-}
-
-function saved(c, id) {
-  return { id: id, updated: c.getEventById(id).getLastUpdated().toISOString() };
-}
-`;
+/* The script you paste into script.google.com lives in calendar-script.txt
+   (the same for everyone, so it can be copied from any device). It answers only
+   the first app that connects to it: that app's secret key is the password. */
+const SCRIPT_FILE = 'calendar-script.txt';
+const scriptFileUrl = () => new URL(SCRIPT_FILE, location.href).href.split('#')[0];
+let scriptCode = '';
+function loadScriptCode() {
+  return fetch(SCRIPT_FILE)
+    .then(res => (res.ok ? res.text() : ''))
+    .then(code => { scriptCode = code; return code; })
+    .catch(() => '');
 }
 
 /* ---------- Talking to the script ---------- */
@@ -1275,7 +1200,7 @@ async function calCall(payload) {
   } catch (err) {
     throw new SetupError('That link didn’t answer like the Focus script. Check the Web app URL.');
   }
-  if (data.error === 'unauthorized') throw new SetupError('The script’s key doesn’t match. Copy the setup code again and redeploy.');
+  if (data.error === 'unauthorized') throw new SetupError('That script is already linked to another device. In the script, open Project Settings → Script Properties, delete FOCUS_KEY, then connect again.');
   if (data.error) throw new Error(data.error);
   return data;
 }
@@ -1518,8 +1443,9 @@ function renderCalendarSettings() {
 }
 
 async function copySetupCode() {
-  const code = appsScriptCode();
   const box = $('#gcal-code');
+  const code = scriptCode || (await loadScriptCode());
+  if (!code) { toast('Couldn’t load the setup code — are you offline?'); return; }
   try {
     await navigator.clipboard.writeText(code);
     box.hidden = true;
@@ -1536,6 +1462,9 @@ async function copySetupCode() {
 
 inits.push(function initCalendar() {
   $('#gcal-copy').addEventListener('click', copySetupCode);
+  $('#gcal-file').textContent = scriptFileUrl().replace(/^https?:\/\//, '');
+  $('#gcal-file').href = scriptFileUrl();
+  loadScriptCode(); // ready before the tap, so copying works on iPhone
   $('#gcal-connect').addEventListener('click', connectCalendar);
   $('#gcal-url').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); connectCalendar(); } });
   $('#gcal-sync').addEventListener('click', () => syncCalendar({ interactive: true }));

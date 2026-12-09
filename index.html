@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -133,8 +133,9 @@
           <p class="subtle card-intro">Two-way sync: tasks with a due date appear as all-day events in your calendar, and changes you make there come back here. Your other events show on Home.</p>
           <div id="gcal-setup">
             <ol class="setup-steps">
-              <li><button class="btn" type="button" id="gcal-copy">Copy setup code</button></li>
-              <li>Open <a href="https://script.google.com/create" target="_blank" rel="noopener">script.google.com/create</a>. Select all the code there and paste.</li>
+              <li><button class="btn" type="button" id="gcal-copy">Copy setup code</button>
+                <span class="hint">Easier on a computer? Open <a id="gcal-file" href="calendar-script.txt" target="_blank" rel="noopener">the setup code</a> there and copy it all.</span></li>
+              <li>Open <a href="https://script.google.com/create" target="_blank" rel="noopener">script.google.com/create</a>. Replace all the code there with it and save.</li>
               <li>Tap <b>Deploy → New deployment</b>, pick <b>Web app</b>, set <b>Who has access</b> to <b>Anyone</b>, tap <b>Deploy</b> and allow access.</li>
               <li>Copy the <b>Web app URL</b> and paste it here:</li>
             </ol>
@@ -296,6 +297,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

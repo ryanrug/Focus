@@ -101,32 +101,38 @@ Two-way sync between tasks and your default Google calendar:
 Sync runs when you connect, a few seconds after each change, when you reopen the app,
 and when you tap **Sync now** in Settings.
 
-### Setup (about 5 minutes, works on a phone)
+### Setup (about 5 minutes; easiest on a computer)
 
 Focus talks to your calendar through a tiny **Google Apps Script** that runs in your own
 Google account. No Google Cloud project, no API keys, and you never have to sign in again.
 
-1. In Focus, open **Settings → Google Calendar** and tap **Copy setup code**.
+1. Copy the setup code: tap **Copy setup code** in Focus → Settings → Google Calendar,
+   or on a computer open [`calendar-script.txt`](calendar-script.txt) on your site
+   (e.g. `https://<you>.github.io/Focus/calendar-script.txt`), select all and copy.
 2. Open <https://script.google.com/create> (signed in to the Google account whose calendar
-   you want). Select all the code in the editor, paste, and tap **Save**.
-3. Tap **Deploy → New deployment**. Next to "Select type" tap ⚙ and pick **Web app**.
-   Leave "Execute as" on **Me**, set **Who has access** to **Anyone**, and tap **Deploy**.
-4. Tap **Authorize access** and pick your account. On "Google hasn't verified this app",
-   tap **Advanced → Go to … (unsafe)**, then **Allow**. It's your own script, so this is expected.
-5. Copy the **Web app URL** (ends in `/exec`), paste it into Focus and tap **Connect**.
+   you want). Replace all the code in the editor with the setup code and click **Save**.
+3. **Deploy → New deployment**. Next to "Select type" click ⚙ and pick **Web app**.
+   Leave "Execute as" on **Me**, set **Who has access** to **Anyone**, and click **Deploy**.
+4. Click **Authorize access** and pick your account. On "Google hasn't verified this app",
+   click **Advanced → Go to … (unsafe)**, then **Allow**. It's your own script, so this is expected.
+5. Copy the **Web app URL** (ends in `/exec`). In Focus on your phone, paste it into
+   Settings → Google Calendar and tap **Connect**. (Email or message it to yourself if you
+   did steps 1–4 on a computer.)
+
+Already deployed the wrong code? Paste the right code, save, then
+**Deploy → Manage deployments → ✎ → Version: New version → Deploy**. The URL stays the same.
 
 On iPhone, Safari and the home-screen app keep separate data, so connect in the one you use.
 
 ### Good to know
 
-- "Anyone" means the link can be reached from your app, but the script only answers requests
-  that carry the secret key built into your setup code. Keep the link to yourself.
+- The first Focus app that connects **claims** the script with a secret key that only that
+  app knows. After that, the script ignores everything else, even someone who has the link.
 - The link and key are stored on your device only and are never included in exports.
 - **Disconnect** in Settings stops syncing. Events already created stay in your calendar.
   To cut off access completely, delete the project at <https://script.google.com>.
-- One device at a time: each device has its own key. To move to a new device, tap
-  **Copy setup code** there, paste it over the old code in your script, then
-  **Deploy → Manage deployments → ✎ → Version: New version → Deploy**. The Web app URL stays the same.
+- One device at a time. To move to a new device, open the script → **Project Settings (⚙)
+  → Script Properties**, delete `FOCUS_KEY`, then connect from the new device.
 
 ## Your data
 

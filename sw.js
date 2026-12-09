@@ -1,7 +1,7 @@
 /* Focus service worker — makes the app work offline.
    When you change a cached file: bump VERSION here and the ?v= numbers in index.html,
    so a fresh page never runs with old cached scripts. */
-const VERSION = 4;
+const VERSION = 5;
 const CACHE = 'focus-v' + VERSION;
 const ASSETS = [
   './',
@@ -9,6 +9,7 @@ const ASSETS = [
   './styles.css?v=' + VERSION,
   './app.js?v=' + VERSION,
   './manifest.json',
+  './calendar-script.txt',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

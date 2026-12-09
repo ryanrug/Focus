@@ -417,6 +417,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
 .setup-steps { margin: 0 0 12px; padding-left: 1.3em; display: flex; flex-direction: column; gap: 10px; font-size: .9375rem; }
 .setup-steps a { color: var(--accent); font-weight: 600; }
+.setup-steps .hint { display: block; margin: 6px 0 0; }
 .code-box { margin-bottom: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .btn:disabled { opacity: .5; cursor: default; }
 
