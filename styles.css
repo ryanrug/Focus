@@ -366,6 +366,24 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .habit-foot .progress { flex: 1; height: 6px; }
 .habit-foot .progress > span { background: var(--good); }
 
+/* ---------- Meals ---------- */
+.meal-list { margin: 0; display: grid; grid-template-columns: auto 1fr; }
+.meal-list dt, .meal-list dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--border); }
+.meal-list dt:first-of-type, .meal-list dt:first-of-type + dd { border-top: 0; }
+.meal-list dt { padding-right: 16px; font-size: .6875rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); align-self: center; }
+.meal-list dd { overflow-wrap: anywhere; }
+.meal-list dd.none { color: var(--muted); }
+
+.week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.week-nav p { margin: 0; font-family: var(--serif); font-size: 1.125rem; text-align: center; }
+.meal-day.today { border-color: var(--accent); }
+.meal-day h3 { margin: 0 0 8px; font-family: var(--serif); font-size: 1.125rem; font-weight: 500; }
+.meal-day h3 small { font-family: var(--sans); font-size: .75rem; color: var(--accent); margin-left: 6px; letter-spacing: .05em; text-transform: uppercase; }
+.meal-slot { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+.meal-slot + .meal-slot { margin-top: 6px; }
+.meal-slot span { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.meal-slot .input { min-height: 44px; padding: 8px 10px; background: var(--surface); }
+
 /* ---------- Week ---------- */
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 .stat-grid .card { margin: 0; }

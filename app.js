@@ -21,6 +21,7 @@ function defaultState() {
   return {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '' },
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
+    meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner, snack } }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
   };
@@ -157,6 +158,17 @@ function normalizeState(s) {
         createdAt: timeOr(h.createdAt, Date.now()),
       }));
   }
+  if (s.meals && typeof s.meals === 'object') {
+    for (const [day, m] of Object.entries(s.meals)) {
+      if (!DATE_RE.test(day) || !m || typeof m !== 'object') continue;
+      const clean = {};
+      for (const slot of ['breakfast', 'lunch', 'dinner', 'snack']) {
+        const v = text(m[slot], 200).trim();
+        if (v) clean[slot] = v;
+      }
+      if (Object.keys(clean).length) out.meals[day] = clean;
+    }
+  }
   if (s.habitLog && typeof s.habitLog === 'object') {
     for (const [day, ids] of Object.entries(s.habitLog)) {
       if (DATE_RE.test(day) && Array.isArray(ids)) {
@@ -251,7 +263,7 @@ function showView(name) {
   currentView = name;
   for (const sec of $$('.view')) sec.hidden = sec.dataset.view !== name;
   for (const tab of $$('.tab')) {
-    if (tab.dataset.goto === name) tab.setAttribute('aria-current', 'page');
+    if (tab.dataset.goto === (views[name].tab || name)) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
   $('#view-title').textContent = views[name].title;
@@ -1319,6 +1331,71 @@ inits.push(function initHabits() {
     }
     if (currentView === 'home') renderHomeHabits(); // refresh "Due" labels
   }, 30000);
+});
+
+/* =========================================================
+   Meals — today's meals on Home, a weekly planner
+   ========================================================= */
+const MEAL_SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack']];
+let mealsWeek = null; // Monday of the week shown in the planner
+
+function renderHomeMeals() {
+  const m = state.meals[todayStr()] || {};
+  if (!MEAL_SLOTS.some(([slot]) => m[slot])) {
+    $('#meals-today').innerHTML = `<dt>Today</dt><dd class="none">Nothing planned yet — tap “Plan week”.</dd>`;
+    return;
+  }
+  $('#meals-today').innerHTML = MEAL_SLOTS.map(([slot, label]) =>
+    `<dt>${label}</dt><dd class="${m[slot] ? '' : 'none'}">${m[slot] ? esc(m[slot]) : '—'}</dd>`).join('');
+}
+homeCards.push(renderHomeMeals);
+
+function renderMeals() {
+  const today = todayStr();
+  if (!mealsWeek) mealsWeek = weekStart(today);
+  $('#meals-week').textContent = `Week of ${formatDate(mealsWeek, { day: 'numeric', month: 'long' })}`;
+  $('#meal-days').innerHTML = Array.from({ length: 7 }, (_, i) => addDays(mealsWeek, i)).map(day => {
+    const m = state.meals[day] || {};
+    const slots = MEAL_SLOTS.map(([slot, label]) => `
+      <label class="meal-slot"><span>${label}</span>
+        <input class="input" type="text" maxlength="200" data-day="${day}" data-slot="${slot}" value="${esc(m[slot] || '')}" placeholder="—" enterkeyhint="next">
+      </label>`).join('');
+    return `<div class="card meal-day${day === today ? ' today' : ''}">
+      <h3>${esc(formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' }))}${day === today ? '<small>Today</small>' : ''}</h3>${slots}</div>`;
+  }).join('');
+}
+
+views.meals = { title: 'Meal planner', render: renderMeals, tab: 'home' };
+
+function setMeal(day, slot, value) {
+  const m = { ...(state.meals[day] || {}) };
+  if (value) m[slot] = value; else delete m[slot];
+  if (Object.keys(m).length) state.meals[day] = m;
+  else delete state.meals[day];
+  saveState(); // no redraw, so typing isn't interrupted
+}
+
+inits.push(function initMeals() {
+  $('#meal-days').addEventListener('change', e => {
+    const input = e.target.closest('input[data-slot]');
+    if (input) setMeal(input.dataset.day, input.dataset.slot, input.value.trim().slice(0, 200));
+  });
+  $('#meals-prev').addEventListener('click', () => { mealsWeek = addDays(mealsWeek, -7); renderMeals(); });
+  $('#meals-next').addEventListener('click', () => { mealsWeek = addDays(mealsWeek, 7); renderMeals(); });
+  $('#meals-copy').addEventListener('click', () => {
+    let copied = 0;
+    for (let i = 0; i < 7; i++) {
+      const day = addDays(mealsWeek, i);
+      const prev = state.meals[addDays(day, -7)] || {};
+      for (const [slot] of MEAL_SLOTS) {
+        if (prev[slot] && !(state.meals[day] || {})[slot]) { setMeal(day, slot, prev[slot]); copied++; }
+      }
+    }
+    renderMeals();
+    toast(copied ? `Copied ${plural(copied, 'meal')}` : 'Nothing to copy from last week');
+  });
+  // Opening the planner from Home always starts at this week.
+  document.addEventListener('click', e => { if (e.target.closest('[data-goto="meals"]')) mealsWeek = null; }, true);
 });
 
 /* =========================================================

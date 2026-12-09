@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -71,6 +71,10 @@
               <div class="card-head"><h2>Daily habits</h2><button class="link-btn" type="button" data-goto="habits" id="habits-card-link">Edit</button></div>
               <ul class="habit-today" id="habits-today"></ul>
             </div>
+            <div class="card">
+              <div class="card-head"><h2>Today’s meals</h2><button class="link-btn" type="button" data-goto="meals">Plan week</button></div>
+              <dl class="meal-list" id="meals-today"></dl>
+            </div>
           </div>
           <div class="home-side">
           <div class="card" id="cal-card" hidden>
@@ -110,6 +114,17 @@
       <section class="view" data-view="habits" hidden>
         <p class="eyebrow" id="habits-week"></p>
         <div id="habit-list"></div>
+      </section>
+
+      <!-- MEALS (opened from Home) -->
+      <section class="view" data-view="meals" hidden>
+        <div class="week-nav">
+          <button class="icon-btn" type="button" id="meals-prev" aria-label="Previous week"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <p id="meals-week"></p>
+          <button class="icon-btn" type="button" id="meals-next" aria-label="Next week"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+        <div id="meal-days"></div>
+        <button class="btn btn-block" type="button" id="meals-copy">Copy last week’s meals into empty slots</button>
       </section>
 
       <!-- GOALS -->
@@ -339,6 +354,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
