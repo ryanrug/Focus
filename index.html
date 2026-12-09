@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -41,6 +41,7 @@
     <main id="main">
       <!-- HOME -->
       <section class="view" data-view="home" hidden>
+        <div class="weather" id="weather" role="group" hidden></div>
         <div class="hero">
           <svg class="hero-art left" viewBox="0 0 120 160" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M20 155C40 120 50 80 90 10"/><path d="M33 125c-14-4-22-14-24-26 12 2 22 12 24 26z"/><path d="M38 112c12-8 26-8 34-2-10 8-24 8-34 2z"/><path d="M50 88c-14-6-20-18-20-30 12 4 20 16 20 30z"/><path d="M57 76c10-10 24-12 32-8-8 10-22 12-32 8z"/><path d="M70 52c-10-8-14-20-12-30 10 6 14 18 12 30z"/><path d="M76 42c8-8 18-10 24-6-6 8-16 10-24 6z"/></g></svg>
           <svg class="hero-art right" viewBox="0 0 120 160" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M20 155C40 120 50 80 90 10"/><path d="M33 125c-14-4-22-14-24-26 12 2 22 12 24 26z"/><path d="M38 112c12-8 26-8 34-2-10 8-24 8-34 2z"/><path d="M50 88c-14-6-20-18-20-30 12 4 20 16 20 30z"/><path d="M57 76c10-10 24-12 32-8-8 10-22 12-32 8z"/><path d="M70 52c-10-8-14-20-12-30 10 6 14 18 12 30z"/><path d="M76 42c8-8 18-10 24-6-6 8-16 10-24 6z"/></g></svg>
@@ -447,6 +448,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

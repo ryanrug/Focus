@@ -2198,6 +2198,93 @@ inits.push(function initCalendar() {
 });
 
 /* =========================================================
+   Weather — Linwood, NJ, from Open-Meteo (free, no key).
+   Kept in localStorage so it still shows offline; refreshed every 30 min.
+   ========================================================= */
+const WEATHER_PLACE = { name: 'Linwood, NJ', lat: 39.3398, lon: -74.5752 };
+const WEATHER_KEY = 'focus.weather';
+const WEATHER_MAX_AGE = 30 * 60 * 1000;
+let weatherLoading = false;
+
+function weatherLook(code, isDay) {
+  if (code === 0) return [isDay ? '☀️' : '🌙', 'Clear'];
+  if (code <= 2) return [isDay ? '🌤️' : '☁️', code === 1 ? 'Mostly clear' : 'Partly cloudy'];
+  if (code === 3) return ['☁️', 'Cloudy'];
+  if (code <= 48) return ['🌫️', 'Fog'];
+  if (code <= 57) return ['🌦️', 'Drizzle'];
+  if (code <= 67) return ['🌧️', code >= 66 ? 'Freezing rain' : 'Rain'];
+  if (code <= 77) return ['❄️', 'Snow'];
+  if (code <= 82) return ['🌦️', 'Showers'];
+  if (code <= 86) return ['🌨️', 'Snow showers'];
+  return ['⛈️', 'Thunderstorms'];
+}
+
+function readWeather() {
+  try {
+    const w = JSON.parse(readStorage(WEATHER_KEY));
+    return w && typeof w.at === 'number' && typeof w.temp === 'number' ? w : null;
+  } catch { return null; }
+}
+
+function renderWeather() {
+  const el = $('#weather');
+  const w = readWeather();
+  if (!w) { el.hidden = true; return; }
+  const [icon, label] = weatherLook(w.code, w.isDay);
+  const deg = n => `${Math.round(n)}°`;
+  el.hidden = false;
+  el.innerHTML = `
+    <span class="weather-icon" aria-hidden="true">${icon}</span>
+    <span class="weather-temp">${deg(w.temp)}</span>
+    <span class="weather-text">
+      <span class="weather-label">${esc(label)}${w.rain >= 20 ? ` · ${Math.round(w.rain)}% rain` : ''}</span>
+      <span class="weather-place">${esc(WEATHER_PLACE.name)}</span>
+    </span>
+    <span class="weather-range"><span>H ${deg(w.high)}</span><span>L ${deg(w.low)}</span></span>`;
+  el.setAttribute('aria-label', `Weather in ${WEATHER_PLACE.name}: ${deg(w.temp)}, ${label}, high ${deg(w.high)}, low ${deg(w.low)}`);
+}
+homeCards.push(renderWeather);
+
+async function updateWeather(force) {
+  const old = readWeather();
+  if (weatherLoading || !navigator.onLine || (!force && old && Date.now() - old.at < WEATHER_MAX_AGE)) return;
+  weatherLoading = true;
+  try {
+    const url = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
+      latitude: WEATHER_PLACE.lat, longitude: WEATHER_PLACE.lon,
+      current: 'temperature_2m,weather_code,is_day',
+      daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      temperature_unit: 'fahrenheit', timezone: 'America/New_York', forecast_days: 1,
+    });
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    const w = {
+      at: Date.now(),
+      temp: Number(d.current.temperature_2m),
+      code: Number(d.current.weather_code),
+      isDay: Boolean(d.current.is_day),
+      high: Number(d.daily.temperature_2m_max[0]),
+      low: Number(d.daily.temperature_2m_min[0]),
+      rain: Number(d.daily.precipitation_probability_max[0]) || 0,
+    };
+    if ([w.temp, w.code, w.high, w.low].some(n => !Number.isFinite(n))) throw new Error('Unexpected weather data');
+    writeStorage(WEATHER_KEY, JSON.stringify(w));
+    renderWeather();
+  } catch (err) {
+    console.warn('Weather unavailable', err); // keep showing the last reading, if any
+  } finally {
+    weatherLoading = false;
+  }
+}
+
+inits.push(function initWeather() {
+  updateWeather();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateWeather(); });
+  window.addEventListener('online', () => updateWeather());
+});
+
+/* =========================================================
    PWA — service worker for offline use and installing
    ========================================================= */
 inits.push(function initPwa() {

@@ -477,6 +477,20 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .behind-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: .9375rem; }
 .behind-list li span:last-child { color: var(--muted); white-space: nowrap; }
 
+/* ---------- Home: weather ---------- */
+.weather {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px; padding: 10px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.weather[hidden] { display: none; }
+.weather-icon { font-size: 1.6rem; line-height: 1; }
+.weather-temp { font-family: var(--serif); font-size: 1.75rem; line-height: 1; }
+.weather-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.weather-label { font-weight: 600; font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.weather-place { font-size: .8125rem; color: var(--muted); }
+.weather-range { display: flex; flex-direction: column; align-items: flex-end; font-size: .8125rem; color: var(--muted); white-space: nowrap; }
+
 /* ---------- Home: hero, greeting, affirmation ---------- */
 .hero {
   position: relative; overflow: hidden;
