@@ -9,11 +9,12 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
 - **Home** – a daily quote over your own banner photo, a personal greeting, your *Top 3* for
   today, quick-add, daily habits, today's meals, today's calendar, goals, currently reading,
   a mood board of your photos, and this week's mantra. Two columns on a computer.
-- **Tasks** – title, priority, due date and notes. Tap the circle or **swipe right** to complete.
-  Completed tasks fold into a *Done* section. Filter by **Today**, **Upcoming** or **All**.
-- **Habits** – daily habits and reminders (e.g. *Take vitamins · 8:00 AM*) with a weekly
-  check-off grid and streaks. Times turn into "Due" on Home, and you get a nudge if the app
-  is open at that moment.
+- **Tasks** – title, priority, due date, notes and an optional **bucket** (your own groups,
+  e.g. Work, Home, Errands). Tap the circle or **swipe right** to complete. Completed tasks fold
+  into a *Done* section. Filter by **Today**, **Upcoming** or **All**, and by bucket; under
+  *All buckets* tasks are grouped by bucket. Deleting a bucket keeps its tasks.
+- **Habits** – daily habits (e.g. *Take vitamins*). Tick them off each day on Home or in the
+  weekly grid, with a streak for each.
 - **Goals** – title, target, deadline and progress. Add milestones and the progress bar
   updates itself as you tick them off (or use the ±10% buttons for goals without milestones).
 - **Week** – tasks completed per day (vs last week), habits so far, goals on track vs behind,
@@ -26,9 +27,6 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
   banner and mood-board **photos**, Google Calendar, JSON export/import, erase all data.
 - **Google Calendar (optional)** – two-way sync of tasks with due dates, plus your other
   events for today on the Home screen. See [Google Calendar](#google-calendar) for setup.
-
-> Habit reminders can't pop up while the app is closed: a website can only do that with a
-> server, and Focus deliberately has none.
 
 ### How things are calculated
 

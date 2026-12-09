@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -111,6 +111,7 @@
           <button type="button" data-filter="upcoming">Upcoming <span class="count"></span></button>
           <button type="button" data-filter="all">All <span class="count"></span></button>
         </div>
+        <div class="bucket-bar" id="bucket-bar" role="group" aria-label="Buckets"></div>
         <p class="hint swipe-tip">Tip: swipe a task right to complete it.</p>
         <ul class="task-list" id="task-list"></ul>
         <details class="done-section" id="done-section">
@@ -302,6 +303,10 @@
           <label><input type="radio" name="priority" value="low"><span>Low</span></label>
         </div>
       </fieldset>
+      <div class="field" id="task-bucket-field">
+        <span class="field-label">Bucket</span>
+        <div class="chips" id="task-bucket-chips"></div>
+      </div>
       <div class="field">
         <label for="task-due">Due date</label>
         <input id="task-due" class="input" type="date">
@@ -325,25 +330,31 @@
     </form>
   </dialog>
 
+  <!-- Buckets editor -->
+  <dialog id="bucket-dialog" class="sheet" aria-labelledby="bucket-dialog-title">
+    <form id="bucket-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="bucket-dialog-title">Buckets</h2>
+      <p class="hint" style="margin:-8px 0 0">Group your tasks — for example Work, Home, Errands, Health. Deleting a bucket keeps its tasks.</p>
+      <ul class="ms-editor" id="bucket-editor"></ul>
+      <button type="button" class="btn btn-ghost add-ms" id="bucket-add">+ Add bucket</button>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Habit editor -->
   <dialog id="habit-dialog" class="sheet" aria-labelledby="habit-dialog-title">
     <form id="habit-form" autocomplete="off">
       <div class="sheet-grip" aria-hidden="true"></div>
       <h2 class="sheet-title" id="habit-dialog-title">New habit</h2>
       <label class="field">
-        <span>Habit or reminder</span>
-        <input id="habit-title" class="input" type="text" required maxlength="100" placeholder="e.g. Take vitamins" enterkeyhint="done">
+        <span>Habit</span>
+        <input id="habit-title" class="input" type="text" required maxlength="100" placeholder="e.g. Take vitamins, drink water, stretch" enterkeyhint="done">
       </label>
-      <div class="field">
-        <label for="habit-time">Time <span class="subtle">(optional)</span></label>
-        <input id="habit-time" class="input" type="time">
-        <div class="chips">
-          <button type="button" class="chip" data-habit-time="08:00">Morning</button>
-          <button type="button" class="chip" data-habit-time="13:00">Midday</button>
-          <button type="button" class="chip" data-habit-time="21:00">Evening</button>
-          <button type="button" class="chip" data-habit-time="">Any time</button>
-        </div>
-      </div>
       <div class="sheet-actions">
         <button type="button" class="btn btn-ghost btn-danger" id="habit-delete">Delete</button>
         <span class="spacer"></span>
@@ -436,6 +447,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

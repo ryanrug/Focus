@@ -288,6 +288,25 @@ input[type="range"] { width: 100%; height: 32px; accent-color: var(--accent); }
 .done-section[open] summary::before { transform: rotate(90deg); }
 .done-section .task-list { margin-top: 4px; }
 
+/* ---------- Buckets ---------- */
+.bucket-bar {
+  display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 12px; padding: 2px 16px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.bucket-bar::-webkit-scrollbar { display: none; }
+.bucket-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; white-space: nowrap; }
+.bucket-chip.add { border-style: dashed; }
+.bucket-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.bucket-tag { display: inline-flex; align-items: center; gap: 5px; }
+.bucket-head {
+  display: flex; align-items: center; gap: 8px; list-style: none;
+  margin: 10px 0 -2px; padding: 0 4px;
+  font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+}
+.bucket-head:first-child { margin-top: 0; }
+.chips .chip .bucket-dot { margin-right: 6px; }
+.ms-row > .bucket-dot { margin: 0 4px 0 2px; }
+
 /* ---------- Progress ---------- */
 .progress { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .progress > span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .35s ease; }

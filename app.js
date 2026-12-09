@@ -20,6 +20,7 @@ let storageAvailable = true;
 function defaultState() {
   return {
     version: 1, tasks: [], goals: [], activity: {}, settings: { theme: null, name: '', mantras: [] },
+    buckets: [], // task buckets you create: { id, name, createdAt }
     habits: [], habitLog: {}, // habitLog: { 'YYYY-MM-DD': [habitId, …] }
     meals: {}, // { 'YYYY-MM-DD': { breakfast, lunch, dinner, snack } }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
@@ -105,6 +106,7 @@ function normalizeTask(t) {
     priority: PRIORITIES.includes(t.priority) ? t.priority : 'medium',
     due: dateOrNull(t.due),
     notes: text(t.notes, 5000),
+    bucket: text(t.bucket, 64) || null,
     done,
     doneAt: done ? dateOrNull(t.doneAt) || todayStr() : null,
     createdAt: timeOr(t.createdAt, Date.now()),
@@ -158,10 +160,17 @@ function normalizeState(s) {
       .map(h => ({
         id: text(h.id, 64) || uid(),
         title: text(h.title, 100).trim(),
-        time: /^\d{2}:\d{2}$/.test(h.time) ? h.time : '',
         createdAt: timeOr(h.createdAt, Date.now()),
       }));
   }
+  if (Array.isArray(s.buckets)) {
+    out.buckets = s.buckets
+      .filter(b => b && typeof b === 'object' && text(b.name, 40).trim())
+      .slice(0, 30)
+      .map(b => ({ id: text(b.id, 64) || uid(), name: text(b.name, 40).trim(), createdAt: timeOr(b.createdAt, Date.now()) }));
+  }
+  const bucketIds = new Set(out.buckets.map(b => b.id));
+  for (const t of out.tasks) if (t.bucket && !bucketIds.has(t.bucket)) t.bucket = null;
   if (Array.isArray(s.books)) {
     out.books = s.books
       .filter(b => b && typeof b === 'object' && text(b.title, 200).trim())
@@ -413,10 +422,11 @@ function sortTasks(list, by = 'date') {
   });
 }
 
-function filterTasks(filter) {
+function filterTasks(filter, bucket = 'all') {
   const today = todayStr();
-  const open = state.tasks.filter(t => !t.done);
-  const done = state.tasks.filter(t => t.done);
+  const inBucket = t => bucket === 'all' || (bucket === 'none' ? !t.bucket : t.bucket === bucket);
+  const open = state.tasks.filter(t => !t.done && inBucket(t));
+  const done = state.tasks.filter(t => t.done && inBucket(t));
   const byDoneDate = (a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') || b.createdAt - a.createdAt;
   if (filter === 'today') {
     return {
@@ -461,9 +471,11 @@ function setTaskDone(id, done) {
   if (done) toast('Nice — task done', { label: 'Undo', run: () => setTaskDone(id, false) });
 }
 
-function taskRow(t) {
+function taskRow(t, opts = {}) {
   const today = todayStr();
   const meta = [`<span class="pill pri-${t.priority}">${cap(t.priority)}</span>`];
+  const bucket = opts.bucket && bucketById(t.bucket);
+  if (bucket) meta.push(bucketTag(bucket));
   if (t.done && t.doneAt) {
     const r = relDay(t.doneAt);
     meta.push(`<span>Done ${esc(['Today', 'Yesterday'].includes(r) ? r.toLowerCase() : r)}</span>`);
@@ -498,22 +510,27 @@ function setTaskFilter(filter, redraw = true) {
 }
 
 function renderTasks() {
-  const { open, done } = filterTasks(taskFilter);
+  if (taskBucket !== 'all' && taskBucket !== 'none' && !bucketById(taskBucket)) taskBucket = 'all';
+  const { open, done } = filterTasks(taskFilter, taskBucket);
   for (const btn of $$('#task-filter button')) {
     const f = btn.dataset.filter;
     btn.setAttribute('aria-pressed', String(f === taskFilter));
-    const n = filterTasks(f).open.length;
+    const n = filterTasks(f, taskBucket).open.length;
     $('.count', btn).textContent = n ? String(n) : '';
   }
+  renderBucketBar();
   const empties = {
     today: ['Nothing due today', 'Enjoy the calm, or tap + to add a task.'],
     upcoming: ['Nothing upcoming', 'Tasks with a future due date show up here.'],
     all: ['No open tasks', 'Tap + to add your first one.'],
   };
-  $('#task-list').innerHTML = open.length ? open.map(taskRow).join('') : emptyRow(...empties[taskFilter]);
+  const grouped = taskBucket === 'all' && state.buckets.length > 0;
+  $('#task-list').innerHTML = !open.length
+    ? emptyRow(...empties[taskFilter])
+    : grouped ? groupedTaskRows(open) : open.map(t => taskRow(t)).join('');
   $('#done-section').hidden = done.length === 0;
   $('#done-count').textContent = String(done.length);
-  $('#done-list').innerHTML = done.map(taskRow).join('');
+  $('#done-list').innerHTML = done.map(t => taskRow(t, { bucket: taskBucket === 'all' })).join('');
   $('.swipe-tip').hidden = open.length === 0;
 }
 
@@ -556,6 +573,8 @@ function openTaskDialog(id, defaults = {}) {
   else if (!t && taskFilter === 'upcoming' && currentView === 'tasks') due = addDays(todayStr(), 1);
   $('#task-due').value = due;
   $('#task-notes').value = t ? t.notes : '';
+  const bucketDefault = currentView === 'tasks' && bucketById(taskBucket) ? taskBucket : null;
+  setTaskBucketChoice(t ? t.bucket : 'bucket' in defaults ? defaults.bucket : bucketDefault);
   $('#task-delete').hidden = !t;
   setDueChips();
   openDialog($('#task-dialog'));
@@ -590,6 +609,7 @@ inits.push(function initTaskEditor() {
       priority: checked ? checked.value : 'medium',
       due: dateOrNull($('#task-due').value),
       notes: $('#task-notes').value.trim().slice(0, 5000),
+      bucket: bucketById(form.dataset.bucket) ? form.dataset.bucket : null,
     };
     const existing = form.dataset.id && state.tasks.find(x => x.id === form.dataset.id);
     if (existing) Object.assign(existing, data, { updatedAt: Date.now(), calSync: true }); // editing re-enables calendar sync
@@ -610,6 +630,10 @@ inits.push(function initTaskEditor() {
     const d = chip.dataset.days;
     $('#task-due').value = d === '' ? '' : addDays(todayStr(), Number(d));
     setDueChips();
+  });
+  $('#task-bucket-chips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-bucket]');
+    if (chip) setTaskBucketChoice(chip.dataset.bucket || null);
   });
   $('#task-filter').addEventListener('click', e => {
     const btn = e.target.closest('button[data-filter]');
@@ -665,6 +689,108 @@ inits.push(function initSwipe() {
   }
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);
+});
+
+/* =========================================================
+   Buckets — your own groups for tasks (Work, Home, Errands…)
+   ========================================================= */
+let taskBucket = 'all'; // 'all', 'none' or a bucket id
+const BUCKET_COLORS = ['#a9675b', '#6f7f5c', '#a37a3f', '#5f7f8b', '#8b6a4c', '#86709b', '#b0788f', '#7a8a6a'];
+
+const bucketById = id => (id ? state.buckets.find(b => b.id === id) : null) || null;
+const bucketColor = b => BUCKET_COLORS[Math.max(0, state.buckets.indexOf(b)) % BUCKET_COLORS.length];
+const bucketDot = b => `<span class="bucket-dot" style="background:${b ? bucketColor(b) : 'var(--border)'}" aria-hidden="true"></span>`;
+const bucketTag = b => `<span class="bucket-tag">${bucketDot(b)}${esc(b.name)}</span>`;
+
+function renderBucketBar() {
+  const bar = $('#bucket-bar');
+  const open = state.tasks.filter(t => !t.done);
+  const chip = (value, label, count, dot = '') =>
+    `<button type="button" class="chip bucket-chip${taskBucket === value ? ' on' : ''}" data-bucket-filter="${esc(value)}" aria-pressed="${taskBucket === value}">${dot}${label}${count ? ` <span class="count">${count}</span>` : ''}</button>`;
+  const chips = [];
+  if (state.buckets.length) {
+    chips.push(chip('all', 'All buckets', 0));
+    for (const b of state.buckets) chips.push(chip(b.id, esc(b.name), open.filter(t => t.bucket === b.id).length, bucketDot(b)));
+    const loose = open.filter(t => !t.bucket).length;
+    if (loose || taskBucket === 'none') chips.push(chip('none', 'No bucket', loose, bucketDot(null)));
+  }
+  chips.push(`<button type="button" class="chip bucket-chip add" data-action="manage-buckets" data-new="1">+ ${state.buckets.length ? 'New' : 'New bucket'}</button>`);
+  if (state.buckets.length) chips.push(`<button type="button" class="chip bucket-chip add" data-action="manage-buckets" aria-label="Edit buckets">Edit</button>`);
+  bar.innerHTML = chips.join('');
+}
+
+/* "All buckets" view: tasks grouped under each bucket's heading. */
+function groupedTaskRows(open) {
+  const groups = state.buckets.map(b => ({ b, tasks: open.filter(t => t.bucket === b.id) }));
+  groups.push({ b: null, tasks: open.filter(t => !t.bucket) });
+  return groups.filter(g => g.tasks.length).map(g => `
+    <li class="bucket-head">${bucketDot(g.b)}<span>${esc(g.b ? g.b.name : 'No bucket')}</span><span class="count">${g.tasks.length}</span></li>
+    ${g.tasks.map(t => taskRow(t)).join('')}`).join('');
+}
+
+/* Task editor: pick a bucket. */
+function setTaskBucketChoice(id) {
+  const form = $('#task-form');
+  form.dataset.bucket = bucketById(id) ? id : '';
+  $('#task-bucket-field').hidden = state.buckets.length === 0;
+  $('#task-bucket-chips').innerHTML = [{ id: '', name: 'None' }, ...state.buckets].map(b => {
+    const on = (b.id || '') === form.dataset.bucket;
+    return `<button type="button" class="chip${on ? ' on' : ''}" data-bucket="${esc(b.id)}" aria-pressed="${on}">${b.id ? bucketDot(b) : ''}${esc(b.name)}</button>`;
+  }).join('');
+}
+
+/* --- Manage buckets sheet --- */
+function bucketEditorRow(b) {
+  return `<li class="ms-row" data-bid="${esc(b.id)}">
+    ${bucketDot(b.id ? b : { id: '' })}
+    <input class="input" type="text" maxlength="40" value="${esc(b.name)}" placeholder="e.g. Work, Home, Errands" aria-label="Bucket name">
+    <button type="button" class="icon-btn" data-remove-bucket aria-label="Delete bucket">${ICON.x}</button>
+  </li>`;
+}
+
+function openBucketDialog(addNew) {
+  $('#bucket-editor').innerHTML = state.buckets.map(bucketEditorRow).join('');
+  if (addNew || !state.buckets.length) $('#bucket-editor').insertAdjacentHTML('beforeend', bucketEditorRow({ id: '', name: '' }));
+  openDialog($('#bucket-dialog'));
+  if (addNew || !state.buckets.length) setTimeout(() => $('#bucket-editor .ms-row:last-child input').focus(), 60);
+}
+
+actions['manage-buckets'] = el => openBucketDialog(Boolean(el.dataset.new));
+
+inits.push(function initBuckets() {
+  $('#bucket-bar').addEventListener('click', e => {
+    const chip = e.target.closest('[data-bucket-filter]');
+    if (!chip) return;
+    taskBucket = chip.dataset.bucketFilter;
+    render();
+  });
+  $('#bucket-add').addEventListener('click', () => {
+    $('#bucket-editor').insertAdjacentHTML('beforeend', bucketEditorRow({ id: '', name: '' }));
+    $('#bucket-editor .ms-row:last-child input').focus();
+  });
+  $('#bucket-editor').addEventListener('click', e => {
+    const btn = e.target.closest('[data-remove-bucket]');
+    if (btn) btn.closest('.ms-row').remove();
+  });
+  $('#bucket-editor').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#bucket-add').click(); }
+  });
+  $('#bucket-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const rows = $$('#bucket-editor .ms-row').map(row => ({ id: row.dataset.bid, name: $('input', row).value.trim().slice(0, 40) }));
+    const kept = new Set(rows.filter(r => r.id && r.name).map(r => r.id));
+    const removed = state.buckets.filter(b => !kept.has(b.id));
+    let moved = 0;
+    for (const t of state.tasks) if (t.bucket && !kept.has(t.bucket)) { t.bucket = null; t.updatedAt = Date.now(); moved++; }
+    state.buckets = rows.filter(r => r.name).slice(0, 30).map(r => {
+      const existing = bucketById(r.id);
+      return existing ? { ...existing, name: r.name } : { id: uid(), name: r.name, createdAt: Date.now() };
+    });
+    if (taskBucket !== 'all' && taskBucket !== 'none' && !bucketById(taskBucket)) taskBucket = 'all';
+    closeDialog($('#bucket-dialog'));
+    commit();
+    toast(removed.length && moved ? `Buckets saved · ${plural(moved, 'task')} moved to No bucket` : 'Buckets saved');
+  });
 });
 
 /* =========================================================
@@ -745,7 +871,7 @@ function renderHome() {
   const { top, dueNow } = topThree();
   renderGreeting(dueNow);
   $('#top3').innerHTML = top.length
-    ? top.map(taskRow).join('')
+    ? top.map(t => taskRow(t, { bucket: true })).join('')
     : emptyRow('All clear for today', 'Add a task above, or plan ahead in Tasks.');
 
   const more = dueNow - top.filter(t => t.due && t.due <= today).length;
@@ -1188,7 +1314,7 @@ inits.push(function initSettings() {
 });
 
 /* =========================================================
-   Habits — daily check-offs and reminders (e.g. vitamins)
+   Habits — a simple daily check-off (e.g. vitamins, water, stretching)
    ========================================================= */
 const isHabitDone = (id, day) => (state.habitLog[day] || []).includes(id);
 
@@ -1208,17 +1334,9 @@ function habitStreak(id) {
   return n;
 }
 
-function formatTime(hhmm) {
-  if (!hhmm) return '';
-  const [h, m] = hhmm.split(':').map(Number);
-  return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-const nowHHMM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-
-/* Timed habits first (earliest first), then "any time" ones. */
+/* In the order they were added. */
 function sortedHabits() {
-  return state.habits.slice().sort((a, b) =>
-    (a.time || '99:99').localeCompare(b.time || '99:99') || a.createdAt - b.createdAt);
+  return state.habits.slice().sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /* --- Home card --- */
@@ -1228,17 +1346,16 @@ function renderHomeHabits() {
   const done = habits.filter(h => isHabitDone(h.id, today)).length;
   $('#habits-card-link').textContent = habits.length ? `${done} of ${habits.length} · Edit` : 'Add';
   if (!habits.length) {
-    $('#habits-today').innerHTML = `<li class="empty"><strong>No habits yet</strong>Add daily habits and reminders, like taking vitamins or a morning walk.</li>`;
+    $('#habits-today').innerHTML = `<li class="empty"><strong>No habits yet</strong>Add habits you want to do every day, like taking vitamins or a morning walk.</li>`;
     return;
   }
-  const now = nowHHMM();
   $('#habits-today').innerHTML = habits.map(h => {
     const isDone = isHabitDone(h.id, today);
-    const due = !isDone && h.time && h.time <= now;
+    const streak = habitStreak(h.id);
     return `<li><button class="habit-row${isDone ? ' done' : ''}" type="button" data-action="toggle-habit" data-hid="${esc(h.id)}" data-day="${today}" aria-pressed="${isDone}">
       <span class="tick">${ICON.check}</span>
       <span class="habit-name">${esc(h.title)}</span>
-      ${h.time ? `<span class="habit-time${due ? ' due' : ''}">${due ? 'Due · ' : ''}${esc(formatTime(h.time))}</span>` : ''}
+      ${streak > 1 ? `<span class="habit-time">${streak} days</span>` : ''}
     </button></li>`;
   }).join('');
 }
@@ -1252,14 +1369,13 @@ function renderHabits() {
   $('#habits-week').textContent = `Week of ${formatDate(start, { day: 'numeric', month: 'long' })} · tap a day to check it off`;
   const habits = sortedHabits();
   if (!habits.length) {
-    $('#habit-list').innerHTML = `<div class="card"><ul class="task-list">${emptyRow('Build your daily rhythm', 'Tap + to add a habit or reminder — vitamins, water, stretching, early sleep…')}</ul></div>`;
+    $('#habit-list').innerHTML = `<div class="card"><ul class="task-list">${emptyRow('Build your daily rhythm', 'Tap + to add something you want to do every day — vitamins, water, stretching, early sleep…')}</ul></div>`;
     return;
   }
   $('#habit-list').innerHTML = habits.map(h => {
     const count = days.filter(d => isHabitDone(h.id, d)).length;
     const streak = habitStreak(h.id);
-    const meta = [h.time ? formatTime(h.time) : 'Any time'];
-    if (streak > 1) meta.push(`${streak}-day streak`);
+    const meta = [streak > 1 ? `${streak}-day streak` : streak === 1 ? 'Done today — keep it going' : 'Tap today to check it off'];
     const dots = days.map(d => {
       const isDone = isHabitDone(h.id, d);
       const label = `${formatDate(d, { weekday: 'long' })}: ${isDone ? 'done' : 'not done'}`;
@@ -1315,7 +1431,6 @@ function openHabitDialog(id) {
   form.dataset.id = h ? h.id : '';
   $('#habit-dialog-title').textContent = h ? 'Edit habit' : 'New habit';
   $('#habit-title').value = h ? h.title : '';
-  $('#habit-time').value = h ? h.time : '';
   $('#habit-delete').hidden = !h;
   openDialog($('#habit-dialog'));
   if (!h) setTimeout(() => $('#habit-title').focus(), 60);
@@ -1327,10 +1442,9 @@ inits.push(function initHabits() {
     e.preventDefault();
     const title = $('#habit-title').value.trim().slice(0, 100);
     if (!title) { $('#habit-title').focus(); return; }
-    const time = /^\d{2}:\d{2}$/.test($('#habit-time').value) ? $('#habit-time').value : '';
     const existing = form.dataset.id && state.habits.find(x => x.id === form.dataset.id);
-    if (existing) Object.assign(existing, { title, time });
-    else state.habits.push({ id: uid(), title, time, createdAt: Date.now() });
+    if (existing) existing.title = title;
+    else state.habits.push({ id: uid(), title, createdAt: Date.now() });
     closeDialog($('#habit-dialog'));
     commit();
     toast(existing ? 'Habit updated' : 'Habit added');
@@ -1343,25 +1457,6 @@ inits.push(function initHabits() {
     commit();
     toast('Habit deleted', { label: 'Undo', run: () => { state.habits.splice(index, 0, removed); commit(); } });
   });
-  $('#habit-form .chips').addEventListener('click', e => {
-    const chip = e.target.closest('[data-habit-time]');
-    if (chip) $('#habit-time').value = chip.dataset.habitTime;
-  });
-
-  // While the app is open, nudge when a habit's time comes round (phones can't be
-  // woken by a website without a server, so this only works with the app open).
-  const nudged = new Set();
-  setInterval(() => {
-    const today = todayStr();
-    const now = nowHHMM();
-    for (const h of state.habits) {
-      const key = today + h.id;
-      if (!h.time || h.time !== now || nudged.has(key) || isHabitDone(h.id, today)) continue;
-      nudged.add(key);
-      toast(`Time for: ${h.title} ♡`, { label: 'Done', run: () => setHabitDone(h.id, today, true) });
-    }
-    if (currentView === 'home') renderHomeHabits(); // refresh "Due" labels
-  }, 30000);
 });
 
 /* =========================================================
