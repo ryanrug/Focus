@@ -2304,7 +2304,12 @@ function timeAgo(ms) {
   return hours < 24 ? `${hours} h ago` : formatDate(toDateStr(new Date(ms)));
 }
 
-/* Calendar events plus open tasks due that day. */
+/* Week at a glance: only appointments with a time. */
+function appointmentsOn(day) {
+  return calSetUp() ? eventsOn(day).filter(e => !e.allDay).map(e => ({ when: timeOf(e.start), title: e.title, kind: 'event' })) : [];
+}
+
+/* Today and Tomorrow: birthdays, calendar events and open tasks due that day. */
 function agendaFor(day) {
   const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
   const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
@@ -2324,7 +2329,7 @@ function renderHomeCalendar() {
       <ul class="events">${items.length ? items.map(agendaRow).join('') : `<li class="subtle event-empty">Nothing scheduled.</li>`}</ul>`;
   }).join('');
   $('#week-glance').innerHTML = Array.from({ length: 7 }, (_, i) => addDays(today, i)).map(day => {
-    const items = agendaFor(day);
+    const items = appointmentsOn(day);
     const d = parseDate(day);
     const date = `<span class="glance-date"><b>${esc(d.toLocaleDateString([], { weekday: 'short' }))}</b><span>${d.getDate()}</span></span>`;
     if (!items.length) return `<li class="glance-day free${day === today ? ' today' : ''}"><div class="glance-sum">${date}<span class="glance-titles">Free</span></div></li>`;

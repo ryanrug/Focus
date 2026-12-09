@@ -9,7 +9,7 @@ Plain HTML, CSS and JavaScript — no dependencies, no build step.
 - **Home** – the weather in Linwood, NJ (from [Open-Meteo](https://open-meteo.com), free, no
   key; change `WEATHER_PLACE` in `app.js` for another town), a daily quote over your own banner
   photo, a personal greeting, your *Top 3* for today, quick-add, your **schedule** (today,
-  tomorrow and the week at a glance: calendar events plus tasks due), daily habits, today's
+  tomorrow, and a week at a glance of your timed appointments), daily habits, today's
   meals, goals, currently reading, a mood board of your photos, and this week's mantra. Two
   columns on a computer.
 - **Tasks** – title, priority, due date, notes and an optional **bucket** (your own groups,
