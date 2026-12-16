@@ -129,6 +129,11 @@ Two-way sync between tasks and your default Google calendar:
   Editing the task in Focus adds it back.
 - Your other events for today (or the next one coming up) show on the Home screen,
   and stay visible offline.
+- **Appointments** you add in Focus (Home → Schedule → **+ Appointment**) become real
+  events with their time and place. Edit or move them in either app and the other follows;
+  deleting one in Google Calendar deletes it in Focus too. Appointments work without
+  Google Calendar as well. If you set up the script before appointments existed, copy the
+  setup code again, paste it over the old code, and deploy a new version.
 
 Sync runs when you connect, a few seconds after each change, when you reopen the app,
 and when you tap **Sync now** in Settings.

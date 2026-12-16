@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Focus">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=30">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
@@ -83,7 +83,7 @@
               <p class="subtle" id="home-debt-note" style="margin:8px 0 0"></p>
             </div>
             <div class="card" id="schedule-card">
-              <div class="card-head"><h2>Schedule</h2><span class="subtle" id="cal-card-note"></span></div>
+              <div class="card-head"><h2>Schedule</h2><span class="card-head-end"><span class="subtle" id="cal-card-note"></span><button class="link-btn" type="button" data-action="add-appt">+ Appointment</button></span></div>
               <div id="schedule-days"></div>
               <h3 class="sched-day">Week at a glance</h3>
               <ol class="week-glance" id="week-glance"></ol>
@@ -696,6 +696,50 @@
     </form>
   </dialog>
 
+  <!-- Appointment editor -->
+  <dialog id="appt-dialog" class="sheet" aria-labelledby="appt-dialog-title">
+    <form id="appt-form" autocomplete="off">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="appt-dialog-title">New appointment</h2>
+      <label class="field">
+        <span>What</span>
+        <input id="appt-title" class="input" type="text" required maxlength="200" placeholder="e.g. Dentist, Coffee with Sarah" enterkeyhint="next">
+      </label>
+      <div class="field">
+        <label for="appt-date">Date</label>
+        <input id="appt-date" class="input" type="date" required>
+        <div class="chips" id="appt-date-chips">
+          <button type="button" class="chip" data-days="0">Today</button>
+          <button type="button" class="chip" data-days="1">Tomorrow</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Time</span>
+        <div class="time-fields">
+          <input id="appt-start" class="input" type="time" aria-label="Starts">
+          <span class="subtle" aria-hidden="true">to</span>
+          <input id="appt-end" class="input" type="time" aria-label="Ends (optional)">
+        </div>
+        <span class="hint">Leave the time empty for an all-day appointment. No end time means one hour.</span>
+      </div>
+      <label class="field">
+        <span>Where <span class="subtle">(optional)</span></span>
+        <input id="appt-location" class="input" type="text" maxlength="300" placeholder="Address or place" enterkeyhint="next">
+      </label>
+      <label class="field">
+        <span>Notes <span class="subtle">(optional)</span></span>
+        <textarea id="appt-notes" class="input" rows="2" maxlength="5000"></textarea>
+      </label>
+      <p class="hint" id="appt-cal-note" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost btn-danger" id="appt-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Habit editor -->
   <dialog id="habit-dialog" class="sheet" aria-labelledby="habit-dialog-title">
     <form id="habit-form" autocomplete="off">
@@ -798,6 +842,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>

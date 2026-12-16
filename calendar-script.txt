@@ -1,4 +1,4 @@
-// Focus ⇄ Google Calendar (and recipe links)
+// Focus ⇄ Google Calendar: tasks, appointments (and recipe links)
 // 1. Paste this whole file into a new project at script.google.com and save.
 // 2. Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone. Deploy.
 // 3. Paste the Web app URL into Focus → Settings → Google Calendar → Connect.
@@ -39,10 +39,31 @@ function cal() { return CalendarApp.getDefaultCalendar(); }
 function day(date) { return Utilities.formatDate(date, cal().getTimeZone(), 'yyyy-MM-dd'); }
 function parseDay(s) { return Utilities.parseDate(s, cal().getTimeZone(), 'yyyy-MM-dd'); }
 
+function hm(date) { return Utilities.formatDate(date, cal().getTimeZone(), 'HH:mm'); }
+
 function pull(req) {
   const c = cal();
-  const focus = c.getEvents(new Date(req.from), new Date(req.to))
-    .filter(ev => ev.getTag('focusApp') === '1')
+  const all = c.getEvents(new Date(req.from), new Date(req.to)).filter(ev => ev.getTag('focusApp') === '1');
+  const appts = all
+    .filter(ev => ev.getTag('focusApptId'))
+    .map(ev => {
+      const allDay = ev.isAllDayEvent();
+      return {
+        id: ev.getId(),
+        apptId: ev.getTag('focusApptId'),
+        title: ev.getTitle(),
+        description: ev.getDescription(),
+        location: ev.getLocation(),
+        allDay: allDay,
+        date: day(allDay ? ev.getAllDayStartDate() : ev.getStartTime()),
+        start: allDay ? '' : hm(ev.getStartTime()),
+        end: allDay ? '' : hm(ev.getEndTime()),
+        updated: ev.getLastUpdated().toISOString(),
+        created: ev.getDateCreated().toISOString(),
+      };
+    });
+  const focus = all
+    .filter(ev => ev.getTag('focusTaskId'))
     .map(ev => ({
       id: ev.getId(),
       taskId: ev.getTag('focusTaskId'),
@@ -58,7 +79,7 @@ function pull(req) {
     .map(ev => ev.isAllDayEvent()
       ? { id: ev.getId(), title: ev.getTitle(), allDay: true, start: day(ev.getAllDayStartDate()), end: day(ev.getAllDayEndDate()) }
       : { id: ev.getId(), title: ev.getTitle(), allDay: false, start: ev.getStartTime().toISOString(), end: ev.getEndTime().toISOString() });
-  return { focus: focus, upcoming: upcoming };
+  return { focus: focus, appts: appts, upcoming: upcoming };
 }
 
 function push(req) {
@@ -72,7 +93,25 @@ function push(req) {
         ev.setTag('focusPriority', op.priority || 'medium');
         return saved(c, ev.getId());
       }
+      if (op.op === 'apptCreate') {
+        const t = apptTimes(op);
+        const opts = { description: op.description || '', location: op.location || '' };
+        const ev = t ? c.createEvent(op.title, t.start, t.end, opts) : c.createAllDayEvent(op.title, parseDay(op.date), opts);
+        ev.setTag('focusApp', '1');
+        ev.setTag('focusApptId', op.apptId);
+        return saved(c, ev.getId());
+      }
       const ev = c.getEventById(op.id);
+      if (op.op === 'apptUpdate') {
+        if (!ev) return { error: 'missing' };
+        ev.setTitle(op.title);
+        ev.setDescription(op.description || '');
+        ev.setLocation(op.location || '');
+        const t = apptTimes(op);
+        if (t) ev.setTime(t.start, t.end);
+        else ev.setAllDayDate(parseDay(op.date));
+        return saved(c, op.id);
+      }
       if (op.op === 'delete') { if (ev) ev.deleteEvent(); return { ok: true }; }
       if (op.op === 'update') {
         if (!ev) return { error: 'missing' };
@@ -88,6 +127,15 @@ function push(req) {
     }
   });
   return { results: results };
+}
+
+// An appointment's start and end in the calendar's time zone; null means all day.
+function apptTimes(op) {
+  if (!op.start) return null;
+  const tz = cal().getTimeZone();
+  const start = Utilities.parseDate(op.date + ' ' + op.start, tz, 'yyyy-MM-dd HH:mm');
+  const end = op.end ? Utilities.parseDate(op.date + ' ' + op.end, tz, 'yyyy-MM-dd HH:mm') : new Date(start.getTime() + 60 * 60 * 1000);
+  return { start: start, end: end };
 }
 
 function saved(c, id) {

@@ -450,6 +450,11 @@ p.hint.recipe-status { font-family: var(--sans); font-size: .9375rem; }
 .bday-when { flex: none; font-size: .8125rem; color: var(--muted); }
 .bday.soon .bday-when, .bday.today .bday-when { color: var(--accent); font-weight: 600; }
 .bday-fields { display: grid; grid-template-columns: 1.6fr 1fr 1.1fr; gap: 8px; }
+.time-fields { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.time-fields .input { min-width: 0; }
+.card-head-end { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+button.event { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.event-where { display: block; font-size: .8125rem; color: var(--muted); }
 .event.birthday .event-title { font-weight: 600; }
 
 /* ---------- Buckets ---------- */

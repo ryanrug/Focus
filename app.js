@@ -34,6 +34,7 @@ function defaultState() {
     recipes: [], // saved recipes: { id, source: 'mealdb' | 'mine', extId, title, category, area, image, ingredients: [{ name, measure }], steps, link, video, savedAt }
     birthdays: [], // { id, name, month 1-12, day, year | null, note, createdAt }
     books: [], // { id, title, author, pages, page, status: 'reading' | 'done', startedAt, finishedAt }
+    appointments: [], // { id, title, date, start 'HH:MM' | '' (all day), end 'HH:MM' | '', location, notes, createdAt, updatedAt, cal… }
     // Google Calendar: events is an offline cache; the script link is stored separately (never exported).
     calendar: { lastSync: 0, events: [], pendingDeletes: [] },
   };
@@ -129,6 +130,32 @@ function normalizeTask(t) {
   };
 }
 
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const timeOrEmpty = v => (typeof v === 'string' && TIME_RE.test(v) ? v : '');
+
+function normalizeAppt(a) {
+  if (!a || typeof a !== 'object' || !DATE_RE.test(a.date)) return null;
+  const title = text(a.title, 200).trim();
+  if (!title) return null;
+  const start = timeOrEmpty(a.start);
+  const end = start ? timeOrEmpty(a.end) : '';
+  return {
+    id: text(a.id, 64) || uid(),
+    title,
+    date: a.date,
+    start,
+    end: end > start ? end : '',
+    location: text(a.location, 300).trim(),
+    notes: text(a.notes, 5000),
+    createdAt: timeOr(a.createdAt, Date.now()),
+    updatedAt: timeOr(a.updatedAt, timeOr(a.createdAt, Date.now())),
+    // Google Calendar link (see the Calendar section)
+    calEventId: text(a.calEventId, 1024) || null,
+    calRemoteUpdated: text(a.calRemoteUpdated, 64) || null,
+    calLocalSynced: timeOr(a.calLocalSynced, 0),
+  };
+}
+
 function normalizeGoal(g) {
   if (!g || typeof g !== 'object') return null;
   const title = text(g.title, 200).trim();
@@ -152,6 +179,7 @@ function normalizeState(s) {
   if (!s || typeof s !== 'object') return out;
   if (Array.isArray(s.tasks)) out.tasks = s.tasks.map(normalizeTask).filter(Boolean);
   if (Array.isArray(s.goals)) out.goals = s.goals.map(normalizeGoal).filter(Boolean);
+  if (Array.isArray(s.appointments)) out.appointments = s.appointments.map(normalizeAppt).filter(Boolean).slice(-2000);
   if (s.activity && typeof s.activity === 'object') {
     for (const [day, n] of Object.entries(s.activity)) {
       if (DATE_RE.test(day) && Number.isFinite(n) && n > 0) out.activity[day] = Math.floor(n);
@@ -3492,6 +3520,7 @@ function disconnectCalendar({ ask = true } = {}) {
   if (ask && !confirm('Disconnect Google Calendar?\n\nEvents already created stay in your calendar.')) return;
   saveCalLink({ key: calKey() });
   for (const t of state.tasks) Object.assign(t, { calEventId: null, calRemoteUpdated: null, calLocalSynced: 0, calSync: true });
+  for (const a of state.appointments) unlink(a);
   Object.assign(state.calendar, { lastSync: 0, events: [], pendingDeletes: [] });
   calError = '';
   commit();
@@ -3534,6 +3563,19 @@ function applyRemote(t, ev) {
 function eventFields(t) {
   return { title: (t.done ? DONE_MARK : '') + t.title, description: t.notes, priority: t.priority };
 }
+
+function apptFields(a) {
+  return { title: a.title, description: a.notes, location: a.location, date: a.date, start: a.start, end: a.end };
+}
+function applyRemoteAppt(a, ev) {
+  if (ev.title) a.title = String(ev.title).slice(0, 200);
+  if (dateOrNull(ev.date)) a.date = ev.date;
+  a.start = ev.allDay ? '' : timeOrEmpty(ev.start);
+  a.end = a.start && timeOrEmpty(ev.end) > a.start ? ev.end : '';
+  a.location = text(ev.location, 300).trim();
+  a.notes = plainText(ev.description).slice(0, 5000);
+}
+let calScriptOld = false; // the pasted script predates appointments
 
 /* ---------- Sync: one read, then one batch of writes ---------- */
 async function syncCalendar({ interactive = false } = {}) {
@@ -3584,6 +3626,43 @@ async function syncCalendar({ interactive = false } = {}) {
       }
     }
 
+    // Appointments ⇄ timed events. Only once the script knows about them (it then sends `appts`).
+    calScriptOld = !Array.isArray(pulled.appts);
+    if (!calScriptOld) {
+      const from = addDays(today, -365), to = addDays(today, 730);
+      const remoteAppts = new Map();
+      for (const ev of pulled.appts) if (ev && ev.apptId) remoteAppts.set(ev.apptId, ev);
+      for (const a of [...state.appointments]) {
+        if (a.date < from || a.date > to) continue;
+        const ev = remoteAppts.get(a.id);
+        remoteAppts.delete(a.id);
+        if (!ev) {
+          if (a.calEventId) { state.appointments = state.appointments.filter(x => x !== a); stats.removed++; continue; } // deleted in Google
+          ops.push({ op: 'apptCreate', ref: a.id, apptId: a.id, ...apptFields(a) });
+          continue;
+        }
+        const remoteChanged = ev.updated !== a.calRemoteUpdated;
+        const localChanged = a.updatedAt > a.calLocalSynced;
+        if (remoteChanged && (!localChanged || Date.parse(ev.updated) >= a.updatedAt)) {
+          applyRemoteAppt(a, ev);
+          markLinked(a, ev);
+          stats.pulled++;
+        } else if (localChanged) {
+          ops.push({ op: 'apptUpdate', ref: a.id, id: ev.id, ...apptFields(a) });
+        } else {
+          markLinked(a, ev);
+        }
+      }
+      for (const [apptId, ev] of remoteAppts) {
+        const a = normalizeAppt({ id: apptId, title: ev.title || '(No title)', date: ev.date, createdAt: Date.parse(ev.created) || Date.now(), updatedAt: Date.parse(ev.updated) || Date.now() });
+        if (!a) continue;
+        applyRemoteAppt(a, ev);
+        markLinked(a, ev);
+        state.appointments.push(a);
+        stats.imported++;
+      }
+    }
+
     // Events for tasks this device doesn't have (e.g. added on another device).
     for (const [taskId, ev] of remote) {
       const { title, done } = parseSummary(ev.title);
@@ -3605,8 +3684,9 @@ async function syncCalendar({ interactive = false } = {}) {
           if (!r.error) { state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(id => id !== op.id); stats.removed++; }
           return;
         }
-        const t = state.tasks.find(x => x.id === op.ref);
+        const t = (op.op.startsWith('appt') ? state.appointments : state.tasks).find(x => x.id === op.ref);
         if (!t) return;
+        if (r.error === 'missing' && op.op === 'apptUpdate') { unlink(t); return; } // recreated next sync
         if (r.error === 'missing') { t.calSync = false; unlink(t); return; }
         if (r.error) return; // try again next sync
         markLinked(t, r);
@@ -3661,14 +3741,26 @@ function timeAgo(ms) {
   return hours < 24 ? `${hours} h ago` : formatDate(toDateStr(new Date(ms)));
 }
 
-/* Week at a glance: only appointments with a time. */
+/* Google events and your own appointments for a day, all-day first, then by time. */
+function eventItems(day, { timedOnly = false } = {}) {
+  const google = calSetUp() ? eventsOn(day).filter(e => !timedOnly || !e.allDay).map(e => ({
+    when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event',
+    sort: e.allDay ? '' : new Date(e.start).toTimeString().slice(0, 5),
+  })) : [];
+  const mine = state.appointments.filter(a => a.date === day).map(a => ({
+    when: a.start ? hhmmLabel(a.start) : 'All day', title: a.title, where: a.location, kind: 'event appt', id: a.id, sort: a.start,
+  }));
+  return [...google, ...mine].sort((a, b) => a.sort.localeCompare(b.sort));
+}
+
+/* Week at a glance: Google events with a time, and all your appointments. */
 function appointmentsOn(day) {
-  return calSetUp() ? eventsOn(day).filter(e => !e.allDay).map(e => ({ when: timeOf(e.start), title: e.title, kind: 'event' })) : [];
+  return eventItems(day, { timedOnly: true });
 }
 
 /* Today and Tomorrow: birthdays, calendar events and open tasks due that day. */
 function agendaFor(day) {
-  const events = calSetUp() ? eventsOn(day).map(e => ({ when: e.allDay ? 'All day' : timeOf(e.start), title: e.title, kind: 'event' })) : [];
+  const events = eventItems(day);
   const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
   const kid = state.kidPlans.filter(p => p.date === day && !p.done).map(p => ({ when: '🧸', title: p.title, kind: 'kid' }));
   const bills = debtsDueOn(day).map(d => ({ when: '💳', title: `${d.name} payment due`, kind: 'bill' }));
@@ -3677,7 +3769,12 @@ function agendaFor(day) {
   return [...birthdays, ...bills, ...events, ...kid, ...tasks];
 }
 
-const agendaRow = item => `<li><div class="event ${item.kind}"><span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}</span></div></li>`;
+function agendaRow(item) {
+  const inner = `<span class="event-time">${esc(item.when)}</span><span class="event-title">${esc(item.title)}${item.where ? `<span class="event-where">${esc(item.where)}</span>` : ''}</span>`;
+  return item.id
+    ? `<li><button type="button" class="event ${item.kind}" data-action="edit-appt" data-id="${esc(item.id)}">${inner}</button></li>`
+    : `<li><div class="event ${item.kind}">${inner}</div></li>`;
+}
 
 function renderHomeCalendar() {
   const today = todayStr();
@@ -3700,6 +3797,81 @@ function renderHomeCalendar() {
   $('#cal-card-note').textContent = !connected ? '' : calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Updated ${timeAgo(state.calendar.lastSync)}` : '';
 }
 
+/* ---------- Appointments: your own events, added right here ---------- */
+const hhmmLabel = hm => { const [h, m] = hm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+
+actions['add-appt'] = () => openApptDialog();
+actions['edit-appt'] = el => openApptDialog(el.dataset.id);
+
+function openApptDialog(id) {
+  const a = id ? state.appointments.find(x => x.id === id) : null;
+  const form = $('#appt-form');
+  form.reset();
+  form.dataset.id = a ? a.id : '';
+  $('#appt-dialog-title').textContent = a ? 'Edit appointment' : 'New appointment';
+  $('#appt-title').value = a ? a.title : '';
+  $('#appt-date').value = a ? a.date : todayStr();
+  $('#appt-start').value = a ? a.start : '';
+  $('#appt-end').value = a ? a.end : '';
+  $('#appt-location').value = a ? a.location : '';
+  $('#appt-notes').value = a ? a.notes : '';
+  $('#appt-delete').hidden = !a;
+  const note = $('#appt-cal-note');
+  note.hidden = !calSetUp();
+  note.textContent = calScriptOld
+    ? 'To add appointments to Google Calendar, update your Google script: copy the setup code again from Settings → Google Calendar, paste it over the old code, then Deploy → Manage deployments → ✎ → New version.'
+    : 'Also saved to your Google Calendar.';
+  openDialog($('#appt-dialog'));
+  if (!a) setTimeout(() => $('#appt-title').focus(), 60);
+}
+
+function deleteAppt(id) {
+  const index = state.appointments.findIndex(x => x.id === id);
+  if (index < 0) return;
+  const [removed] = state.appointments.splice(index, 1);
+  if (removed.calEventId) state.calendar.pendingDeletes.push(removed.calEventId);
+  commit();
+  toast('Appointment deleted', {
+    label: 'Undo',
+    run: () => {
+      state.appointments.splice(index, 0, removed);
+      state.calendar.pendingDeletes = state.calendar.pendingDeletes.filter(x => x !== removed.calEventId);
+      commit();
+    },
+  });
+}
+
+inits.push(function initAppointments() {
+  const form = $('#appt-form');
+  $('#appt-date-chips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-days]');
+    if (chip) $('#appt-date').value = addDays(todayStr(), Number(chip.dataset.days));
+  });
+  $('#appt-start').addEventListener('change', () => { if (!$('#appt-start').value) $('#appt-end').value = ''; });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = $('#appt-title').value.trim().slice(0, 200);
+    const date = $('#appt-date').value;
+    const start = timeOrEmpty($('#appt-start').value);
+    const end = start ? timeOrEmpty($('#appt-end').value) : '';
+    if (!title) { $('#appt-title').focus(); return; }
+    if (!DATE_RE.test(date)) { toast('Pick a date'); $('#appt-date').focus(); return; }
+    if (!start && $('#appt-end').value) { toast('Add a start time too — or clear the end time'); return; }
+    if (end && end <= start) { toast('The end time is before the start time'); return; }
+    const fields = { title, date, start, end, location: $('#appt-location').value.trim().slice(0, 300), notes: $('#appt-notes').value.trim().slice(0, 5000), updatedAt: Date.now() };
+    const existing = form.dataset.id && state.appointments.find(x => x.id === form.dataset.id);
+    if (existing) Object.assign(existing, fields);
+    else state.appointments.push({ id: uid(), ...fields, createdAt: Date.now(), calEventId: null, calRemoteUpdated: null, calLocalSynced: 0 });
+    closeDialog($('#appt-dialog'));
+    commit();
+    toast(existing ? 'Appointment updated' : `Added for ${relDay(date) === 'Today' || relDay(date) === 'Tomorrow' ? relDay(date).toLowerCase() : formatDate(date, { weekday: 'long', day: 'numeric', month: 'short' })}${start ? ` at ${hhmmLabel(start)}` : ''} 📅`);
+  });
+  $('#appt-delete').addEventListener('click', () => {
+    closeDialog($('#appt-dialog'));
+    deleteAppt(form.dataset.id);
+  });
+});
+
 /* ---------- Settings ---------- */
 function renderCalendarSettings() {
   const connected = calSetUp();
@@ -3712,7 +3884,9 @@ function renderCalendarSettings() {
   const status = connected
     ? calSyncing ? 'Syncing…' : state.calendar.lastSync ? `Last synced ${timeAgo(state.calendar.lastSync)}` : 'Ready to sync'
     : 'Follow the 4 steps above — it takes about 5 minutes.';
-  $('#gcal-status').textContent = calError ? `${status} · ${calError}` : status;
+  const oldScript = connected && calScriptOld && state.appointments.length
+    ? ' · To sync appointments, copy the setup code again, paste it over the old code and deploy a new version.' : '';
+  $('#gcal-status').textContent = (calError ? `${status} · ${calError}` : status) + oldScript;
 }
 
 async function copySetupCode() {
