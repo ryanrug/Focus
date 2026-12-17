@@ -3758,15 +3758,13 @@ function appointmentsOn(day) {
   return eventItems(day, { timedOnly: true });
 }
 
-/* Today and Tomorrow: birthdays, calendar events and open tasks due that day. */
+/* Today and Tomorrow: birthdays, bills, events and appointments. To-dos stay in Tasks. */
 function agendaFor(day) {
   const events = eventItems(day);
   const birthdays = birthdaysOn(day).map(b => ({ when: '🎂', title: birthdayLine(b, day), kind: 'birthday' }));
   const kid = state.kidPlans.filter(p => p.date === day && !p.done).map(p => ({ when: '🧸', title: p.title, kind: 'kid' }));
   const bills = debtsDueOn(day).map(d => ({ when: '💳', title: `${d.name} payment due`, kind: 'bill' }));
-  const tasks = sortTasks(state.tasks.filter(t => !t.done && t.due === day))
-    .map(t => ({ when: 'To-do', title: t.title, kind: 'task' }));
-  return [...birthdays, ...bills, ...events, ...kid, ...tasks];
+  return [...birthdays, ...bills, ...events, ...kid];
 }
 
 function agendaRow(item) {
